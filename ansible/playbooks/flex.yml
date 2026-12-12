@@ -1,0 +1,19 @@
+# Personnalisation de l'image CloisonOS Flex (ADR-0025).
+# Python n'existe sur la cible qu'entre la première et la dernière étape.
+
+- name: Python temporaire
+  hosts: flex
+  gather_facts: false
+  become: true
+  roles: [python_bootstrap]
+
+- name: Personnalisation
+  hosts: flex
+  become: true
+  roles: [rebranding]
+
+- name: Finalisation sans Python
+  hosts: flex
+  gather_facts: false
+  become: true
+  roles: [finalize]

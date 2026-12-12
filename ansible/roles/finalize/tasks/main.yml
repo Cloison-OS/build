@@ -1,0 +1,37 @@
+# Exécuté après la suppression de Python : module raw uniquement.
+- name: Retirer Python et les dépendances devenues inutiles
+  ansible.builtin.raw: |
+    set -e
+    pkg query -g '%n' 'python*' 'py3*-*' | xargs -r env ASSUME_ALWAYS_YES=yes pkg delete -y
+    env ASSUME_ALWAYS_YES=yes pkg autoremove -y
+    pkg clean -a -y
+  register: cloison_python_removal
+  changed_when: "'Deinstalling' in cloison_python_removal.stdout"
+
+- name: Supprimer les fichiers temporaires d'Ansible
+  ansible.builtin.raw: rm -rf /root/.ansible /home/*/.ansible /tmp/ansible-* /var/tmp/ansible-*
+  changed_when: false
+
+- name: Contrôler l'absence d'interpréteur (bloquant)
+  ansible.builtin.raw: |
+    re='^({{ cloison_forbidden_interpreters | join('|') }})'
+    tolerated=' {{ cloison_tolerated_interpreters | join(' ') }} '
+    found=$(
+      pkg query '%n' | grep -Ei "$re" | sed 's/^/paquet: /'
+      for d in /bin /sbin /usr/bin /usr/sbin /usr/libexec /usr/local/bin /usr/local/sbin /usr/local/libexec; do
+        [ -d "$d" ] || continue
+        find "$d" -maxdepth 1 \( -type f -o -type l \) | while read -r f; do
+          case "$tolerated" in *" $f "*) continue ;; esac
+          basename "$f" | grep -Eiq "${re}[0-9.]*\$|^f?lua[0-9.]*\$" && echo "binaire: $f"
+        done
+      done
+    )
+    if [ -n "$found" ]; then echo "INTERPRÉTEURS PRÉSENTS :"; echo "$found"; exit 1; fi
+    for t in $tolerated; do [ -e "$t" ] && echo "toléré (B7) : $t"; done
+    echo "aucun interpréteur interdit"
+  register: cloison_interp_check
+  changed_when: false
+
+- name: Résultat du contrôle
+  ansible.builtin.debug:
+    msg: "{{ cloison_interp_check.stdout_lines }}"

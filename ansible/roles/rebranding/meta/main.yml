@@ -1,0 +1,9 @@
+galaxy_info:
+  role_name: rebranding
+  description: Identité CloisonOS (chargeur, os-release, motd, bannières console et SSH).
+  license: BSD-2-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: FreeBSD
+      versions: ["15.2"]
+dependencies: []

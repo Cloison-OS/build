@@ -1,0 +1,7 @@
+# Sans Python sur la cible : module raw uniquement, pas de collecte de faits.
+- name: Installer Python temporairement
+  ansible.builtin.raw: >-
+    command -v /usr/local/bin/python3 >/dev/null
+    || env ASSUME_ALWAYS_YES=yes pkg install -y {{ cloison_python_pkg }}
+  register: cloison_python_install
+  changed_when: "'Installing' in cloison_python_install.stdout"

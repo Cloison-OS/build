@@ -1,0 +1,31 @@
+# Identité du produit (ADR-0023 : « CloisonOS », graphie de référence).
+cloison_product: CloisonOS
+cloison_product_id: cloisonos
+cloison_flavor: Flex            # Flex | Locked (ADR-0010)
+cloison_version: 0.0.0-dev
+cloison_home_url: https://cloison-os.fr/
+cloison_bug_url: https://github.com/Cloison-OS/cloisonos/issues
+cloison_security_url: https://cloison-os.fr/securite
+
+# Avertissement légal affiché avant authentification (console et SSH).
+cloison_legal_banner: |
+  Accès réservé aux personnes autorisées. Toute connexion et toute action
+  sont journalisées et peuvent faire l'objet de poursuites.
+  Authorized access only. All connections and actions are logged.
+
+# SSH : bannière avant authentification ; pas de version FreeBSD annoncée.
+cloison_ssh_banner: true
+cloison_ssh_version_addendum: none
+
+# Menu du chargeur (nécessaire pour afficher la marque et choisir un boot environment,
+# ADR-0017). Délai en secondes avant démarrage automatique.
+cloison_loader_menu: true
+cloison_loader_autoboot_delay: 3
+
+# Marque du chargeur de démarrage (loader_brand), une ligne par élément.
+cloison_loader_brand:
+  - '  ____ _       _                  ___  ____  '
+  - ' / ___| | ___ (_)___  ___  _ __  / _ \/ ___| '
+  - '| |   | |/ _ \| / __|/ _ \| ''_ \| | | \___ \ '
+  - '| |___| | (_) | \__ \ (_) | | | | |_| |___) |'
+  - ' \____|_|\___/|_|___/\___/|_| |_|\___/|____/ '

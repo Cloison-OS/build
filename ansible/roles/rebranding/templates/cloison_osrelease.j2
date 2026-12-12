@@ -1,0 +1,46 @@
+#!/bin/sh
+# {{ ansible_managed }}
+#
+# PROVIDE: cloison_osrelease
+# REQUIRE: mountcritremote FILESYSTEMS
+# BEFORE:  LOGIN
+#
+# Génère /var/run/os-release pour {{ cloison_product }} (remplace osrelease de la base).
+
+. /etc/rc.subr
+
+name="cloison_osrelease"
+desc="Génère /var/run/os-release ({{ cloison_product }})"
+rcvar="cloison_osrelease_enable"
+start_cmd="cloison_osrelease_start"
+stop_cmd=":"
+
+: ${cloison_osrelease_file:=/var/run/os-release}
+
+cloison_osrelease_start()
+{
+	local _base _base_id t
+	_base=$(freebsd-version -u)
+	_base_id=${_base%%[^0-9.]*}
+	t=$(mktemp -t os-release)
+	cat > "$t" <<__EOF__
+NAME="{{ cloison_product }}"
+VERSION="{{ cloison_version }} ({{ cloison_flavor }}, FreeBSD $_base)"
+VERSION_ID="{{ cloison_version }}"
+ID={{ cloison_product_id }}
+ID_LIKE=freebsd
+VARIANT="{{ cloison_flavor }}"
+VARIANT_ID={{ cloison_flavor | lower }}
+PRETTY_NAME="{{ cloison_product }} {{ cloison_flavor }} {{ cloison_version }}"
+FREEBSD_VERSION="$_base"
+FREEBSD_VERSION_ID="$_base_id"
+HOME_URL="{{ cloison_home_url }}"
+BUG_REPORT_URL="{{ cloison_bug_url }}"
+SUPPORT_URL="{{ cloison_security_url }}"
+__EOF__
+	install -C -o root -g wheel -m 444 "$t" "${cloison_osrelease_file}"
+	rm -f "$t"
+}
+
+load_rc_config $name
+run_rc_command "$1"

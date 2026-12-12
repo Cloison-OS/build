@@ -1,0 +1,4 @@
+# ansible-galaxy collection install -r requirements.yml -p collections
+collections:
+  - name: community.general   # become_method doas
+    version: ">=10.0.0,<12.0.0"
