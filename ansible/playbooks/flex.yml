@@ -11,7 +11,12 @@
 - name: Personnalisation
   hosts: flex
   become: true
-  roles: [rebranding, hardening, ssh_totp]
+  roles:
+    - rebranding
+    - hardening
+    # TOTP en SSH : banc uniquement, l'image n'a pas de SSH (ADR-0029).
+    - role: ssh_totp
+      when: cloison_image_keep_sshd | default(false) | bool
 
 - name: Finalisation sans Python
   hosts: flex

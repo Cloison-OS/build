@@ -43,7 +43,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R38–R44 sudo | R | C | `doas` à la place de sudo ; règles limitées et journalisées en Flex (ADR-0016), aucun en Locked. Banc : `permit nopass :wheel` |
 | R45–R49 AppArmor, SELinux | R/E | N | Équivalents FreeBSD : Capsicum, jails (enclaves, ADR-0004), MAC |
 | R50 Fichiers sensibles | I | A | `/root` 0700, `crontab` 0600, `doas.conf` 0600, `sysctl.conf` 0600, `cron.allow` = root |
-| R51 Secrets dès l'installation | R | P | Clé d'hôte SSH ECDSA P-384 générée au premier démarrage de chaque instance (`cloison_sshhostkey`) ; suppression des clés lors du scellement de l'image : à faire ; secrets générés (ADR-0026) |
+| R51 Secrets dès l'installation | R | P | Clé d'hôte SSH ECDSA P-384 générée au premier démarrage de chaque instance (`cloison_sshhostkey`) ; clés d'hôte supprimées de l'image avec SSH (rôle `finalize`, ADR-0029) ; secrets générés (ADR-0026) |
 | R52 Sockets et tubes nommés | I | C | Socket de l'API dans `system` (ADR-0025) |
 | R53 Fichiers sans propriétaire | M | A | Contrôle bloquant |
 | R54 Sticky bit | M | A | Contrôle bloquant |
@@ -66,14 +66,14 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R74–R75 Messagerie locale | I | P | `sendmail` retiré ; `dma` sans écoute réseau ; alias à définir |
 | R76–R77 Scellement et intégrité | E | C | Racine ZFS en lecture seule et `mtree` signé (Locked) |
 | R78 Cloisonner les services réseau | R | C | Enclaves (ADR-0004, ADR-0025) |
-| R79 Durcir les services exposés | I | A | sshd non activé dans l'image finale (rôle `finalize`) ; s'il l'est : clé publique seule, populations (fédérés P-256, locaux P-384, services P-521 ou RSA 4096), pas d'Ed25519, clé d'hôte P-384 (ADR-0027) |
-| R80 Surface d'attaque réseau | M | P | `syslogd` sans socket réseau ; seul sshd écoute. Limiter sshd à l'enclave `mgmt` : rôle réseau |
+| R79 Durcir les services exposés | I | A | **Aucun SSH dans l'image** : paquet retiré par le rôle `finalize` (ADR-0029). Sur le banc seulement : clé publique seule, populations (fédérés P-256, locaux P-384, services P-521 ou RSA 4096), pas d'Ed25519, clé d'hôte P-384 (ADR-0027) |
+| R80 Surface d'attaque réseau | M | P | `syslogd` sans socket réseau ; aucun SSH dans l'image (ADR-0029) ; sur le banc, seul sshd écoute. Exposition de l'API dans l'enclave `mgmt` : rôle réseau |
 
 ## Points à valider
 
-- **SSH** (ADR-0027) : TOTP de la population `cloison-local` assuré par le rôle `ssh_totp`
-  (module `pam_cloison_totp`, dépôt `helpers`) ; activation temporisée par le client et
-  `ForceCommand` vers le CLI `cloison` : à implémenter avec le CLI.
+- **SSH** (ADR-0029) : aucun SSH dans l'image, retiré par le rôle `finalize`. Les tâches SSH
+  de ce rôle et le rôle `ssh_totp` ne servent qu'au banc. Le module `pam_cloison_totp` est à
+  brancher sur la connexion console, avec les codes de secours.
 - **Ensembles pkgbase** : tous les métapaquets `FreeBSD-set-*` sont retirés, la base est
   gérée paquet par paquet. Un paquet ajouté à un ensemble par une future version ne sera pas
   installé automatiquement.

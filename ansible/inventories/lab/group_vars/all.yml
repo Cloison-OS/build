@@ -12,12 +12,13 @@ ansible_become_method: community.general.doas
 ansible_python_interpreter: /usr/local/bin/python3
 
 # Population SSH du compte d'automatisation du banc (rôle hardening, ADR-0027).
+# Un compte humain de test du TOTP (population cloison-local) se crée à la main sur la VM,
+# puis s'ajoute ici : le rôle hardening ne crée pas de comptes, il échoue sur un compte absent.
 cloison_hardening_ssh_population_members:
   cloison-service: [cloison]
-  cloison-local: [operateur]     # compte humain de test du TOTP, créé sur le banc
 
-# Le banc garde sshd actif pour rejouer la personnalisation (image finale : NO).
-cloison_image_sshd_enabled: true
+# Le banc garde sshd (activé) pour rejouer la personnalisation ; l'image finale n'a aucun SSH (ADR-0029).
+cloison_image_keep_sshd: true
 
 # Sources des helpers C (dépôt helpers) et binaires compilés sur le builder.
 cloison_helpers_src: "{{ lookup('env', 'CLOISON_HELPERS') | default('~/cloisonos/github/helpers', true) }}"
