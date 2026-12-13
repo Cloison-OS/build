@@ -2,10 +2,11 @@
 galaxy_info:
   role_name: ssh_totp
   author: CloisonOS
-  description: Second facteur TOTP (pam_cloison_totp, SHA-256) pour la population SSH cloison-local (ADR-0027).
+  description: Second facteur TOTP (pam_cloison_totp, SHA-256) pour la population SSH cloison-local, banc uniquement (ADR-0027, ADR-0029).
   license: BSD-2-Clause
   min_ansible_version: "2.17"
   platforms:
     - name: FreeBSD
       versions: ["all"]
-dependencies: []
+dependencies:
+  - role: totp

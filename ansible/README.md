@@ -20,14 +20,17 @@ sur la VM `build0` du banc, puis copiés par les rôles.
 
 ```sh
 ansible-playbook playbooks/helpers.yml   # build0 : make, vecteurs RFC 6238, rapatriement dans artifacts/
-ansible-playbook playbooks/flex.yml      # rôle ssh_totp (banc seulement) : module PAM, cloison-totp, sshd
+ansible-playbook playbooks/flex.yml      # rôle totp : module PAM, cloison-totp, console ; ssh_totp sur le banc
 ```
 
-Enrôlement d'un compte de la population `cloison-local` : `doas cloison-totp enroll <utilisateur>`.
+Connexion console (rôle `totp`, ADR-0029) : comptes locaux uniquement, mot de passe puis code TOTP
+ou code de secours. L'invite affiche l'heure UTC et l'état NTP.
+
+Enrôlement d'un compte local : `doas cloison-totp enroll <utilisateur>` (graine puis 10 codes de
+secours, affichés une seule fois) ; nouveau jeu : `doas cloison-totp recovery <utilisateur>`.
 L'automatisation (Ansible) utilise un compte de la population `cloison-service` (clé P-521, sans TOTP).
 
-L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` ne sert qu'au banc. Le module
-`pam_cloison_totp` est destiné à la connexion console (pile PAM `login`, à brancher).
+L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne sert qu'au banc.
 
 ## Écran de démarrage
 

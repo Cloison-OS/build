@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: totp
+  author: CloisonOS
+  description: Module pam_cloison_totp, outil cloison-totp et second facteur de la connexion console (ADR-0029).
+  license: BSD-2-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: FreeBSD
+      versions: ["all"]
+dependencies: []
