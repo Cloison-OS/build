@@ -4,6 +4,13 @@ cloison_forbidden_interpreters: [python, perl, ruby, node, tcl, tclsh, lua, php]
 # Toléré tant que la question B7 est ouverte : interpréteur Lua de la base, utilisé par nuageinit.
 cloison_tolerated_interpreters: [/usr/libexec/flua]
 
-# sshd dans l'image finale : non activé (ADR-0027) ; le client l'active explicitement.
-# Le banc le garde actif pour rejouer la personnalisation (inventaire lab).
-cloison_image_sshd_enabled: false
+# Aucun SSH dans l'image (ADR-0029) : paquet FreeBSD-ssh, clés et configuration retirés en fin de chaîne.
+# Le banc le garde (inventaire lab) pour rejouer la personnalisation par Ansible.
+cloison_image_keep_sshd: false
+# Fichiers et répertoires laissés par la configuration SSH (rôles hardening, ssh_totp, cloud-init).
+cloison_ssh_leftovers:
+  - /etc/ssh
+  - /etc/pam.d/sshd
+  - /usr/local/etc/rc.d/cloison_sshhostkey
+  - /root/.ssh
+  - /home/*/.ssh

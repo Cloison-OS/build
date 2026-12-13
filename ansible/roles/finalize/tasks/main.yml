@@ -13,9 +13,9 @@
   ansible.builtin.raw: rm -rf /root/.ansible /home/*/.ansible /tmp/ansible-* /var/tmp/ansible-*
   changed_when: false
 
-# Pris en compte au prochain démarrage : la session Ansible en cours n'est pas coupée.
-- name: Service sshd non activé dans l'image finale (ADR-0027)
-  ansible.builtin.raw: sysrc sshd_enable={{ 'YES' if cloison_image_sshd_enabled else 'NO' }}
+- name: Banc uniquement, sshd conservé et activé
+  ansible.builtin.raw: sysrc sshd_enable=YES
+  when: cloison_image_keep_sshd | bool
   register: cloison_sshd_rc
   # sysrc affiche « sshd_enable: ancien -> nouveau ».
   changed_when: >-
@@ -44,3 +44,32 @@
 - name: Résultat du contrôle
   ansible.builtin.debug:
     msg: "{{ cloison_interp_check.stdout_lines }}"
+
+# En dernier : la session Ansible en cours (connexion multiplexée) survit au retrait,
+# le démon encore en mémoire disparaît à l'arrêt de la VM avant la capture de l'image.
+- name: Retirer SSH de l'image (ADR-0029)
+  ansible.builtin.raw: |
+    set -e
+    changed=0
+    for v in $(sysrc -aN | grep -E '^(sshd_|cloison_sshhostkey_)'); do sysrc -x "$v"; changed=1; done
+    pkgs=$(pkg query -g '%n' 'FreeBSD-ssh*' || true)
+    if [ -n "$pkgs" ]; then
+      env ASSUME_ALWAYS_YES=yes pkg delete -y $pkgs >/dev/null
+      changed=1
+    fi
+    for f in {{ cloison_ssh_leftovers | join(' ') }}; do
+      [ -e "$f" ] || continue
+      rm -rf "$f"
+      changed=1
+    done
+    left=""
+    for f in /usr/sbin/sshd /usr/libexec/sshd-session /usr/libexec/sshd-auth /etc/rc.d/sshd /etc/ssh; do
+      [ -e "$f" ] && left="$left $f"
+    done
+    pkg info -e FreeBSD-ssh && left="$left paquet:FreeBSD-ssh"
+    sysrc -aN | grep -q '^sshd_' && left="$left rc.conf:sshd_*"
+    if [ -n "$left" ]; then echo "SSH ENCORE PRÉSENT :$left"; exit 1; fi
+    [ "$changed" = 1 ] && echo "SSH retiré de l'image" || echo "aucun SSH dans l'image"
+  when: not (cloison_image_keep_sshd | bool)
+  register: cloison_ssh_removal
+  changed_when: "'retiré' in cloison_ssh_removal.stdout"

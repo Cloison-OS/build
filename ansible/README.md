@@ -4,7 +4,7 @@ Application à une VM FreeBSD (banc QEMU local, ADR-0025) :
 
 1. `python_bootstrap` : installe Python temporairement (module `raw`).
 2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)).
-3. `finalize` : retire Python, nettoie, puis **contrôle bloquant** de l'absence d'interpréteur (module `raw`, sans Python).
+3. `finalize` : retire Python, nettoie, **contrôle bloquant** de l'absence d'interpréteur (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
 
 ```sh
 ansible-galaxy collection install -r requirements.yml -p collections
@@ -13,18 +13,21 @@ ansible-playbook playbooks/flex.yml
 
 Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, utilisateur `cloison`, élévation `doas`).
 
-## Helpers compilés (TOTP en SSH)
+## Helpers compilés (TOTP)
 
 L'appliance n'a pas de compilateur : les helpers C du dépôt `helpers` sont compilés et testés
 sur la VM `build0` du banc, puis copiés par les rôles.
 
 ```sh
 ansible-playbook playbooks/helpers.yml   # build0 : make, vecteurs RFC 6238, rapatriement dans artifacts/
-ansible-playbook playbooks/flex.yml      # rôle ssh_totp : module PAM, cloison-totp, sshd
+ansible-playbook playbooks/flex.yml      # rôle ssh_totp (banc seulement) : module PAM, cloison-totp, sshd
 ```
 
 Enrôlement d'un compte de la population `cloison-local` : `doas cloison-totp enroll <utilisateur>`.
 L'automatisation (Ansible) utilise un compte de la population `cloison-service` (clé P-521, sans TOTP).
+
+L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` ne sert qu'au banc. Le module
+`pam_cloison_totp` est destiné à la connexion console (pile PAM `login`, à brancher).
 
 ## Écran de démarrage
 

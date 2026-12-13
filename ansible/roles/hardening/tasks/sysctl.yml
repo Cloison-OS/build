@@ -1,5 +1,5 @@
 ---
-# Écrit dans /etc/sysctl.conf et appliqué immédiatement.
+# Écrit dans /etc/sysctl.conf, puis appliqué à chaud si une valeur en cours diffère.
 - name: R9 R11 R12 R13 R14 - sysctl
   ansible.builtin.lineinfile:
     path: /etc/sysctl.conf
@@ -10,4 +10,21 @@
     group: wheel
     mode: "0600"
   loop: "{{ cloison_hardening_sysctl_kernel | combine(cloison_hardening_sysctl_network) | dict2items }}"
-  notify: Appliquer sysctl.conf
+
+# Tâche et non handler : un handler perdu par une exécution interrompue laisserait
+# sysctl.conf à jour mais les valeurs en cours inchangées.
+- name: R9 R11 R12 R13 R14 - sysctl appliqués à chaud
+  ansible.builtin.shell: |
+    drift=0
+    {% for k, v in (cloison_hardening_sysctl_kernel | combine(cloison_hardening_sysctl_network)).items() %}
+    cur=$(sysctl -n {{ k }})
+    {% if k == 'kern.randompid' %}
+    [ "$cur" -ge 1 ] || drift=1
+    {% else %}
+    [ "$cur" = "{{ v }}" ] || drift=1
+    {% endif %}
+    {% endfor %}
+    [ "$drift" = 0 ] && exit 0
+    service sysctl reload >/dev/null && echo applied
+  register: hardening_sysctl_apply
+  changed_when: "'applied' in hardening_sysctl_apply.stdout"

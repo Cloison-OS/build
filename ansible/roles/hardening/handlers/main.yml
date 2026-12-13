@@ -1,9 +1,4 @@
 ---
-- name: Appliquer sysctl.conf
-  ansible.builtin.service:
-    name: sysctl
-    state: reloaded
-
 - name: Relire ttys
   ansible.builtin.command: kill -HUP 1
   changed_when: true
