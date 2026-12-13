@@ -1,5 +1,6 @@
 # {{ ansible_managed }}
-# Durcissement sshd (BP-028 R32, R79, R80 ; algorithmes ADR-0009). Flex uniquement.
+# Durcissement sshd (BP-028 R32, R79, R80 ; ADR-0009, ADR-0027). Flex uniquement.
+HostKey {{ cloison_hardening_ssh_hostkey }}
 PermitRootLogin no
 AuthenticationMethods publickey
 PubkeyAuthentication yes
@@ -7,7 +8,7 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitEmptyPasswords no
 HostbasedAuthentication no
-AllowGroups {{ cloison_hardening_ssh_allow_groups | join(' ') }}
+AllowGroups {{ cloison_hardening_ssh_populations.keys() | join(' ') }}
 MaxAuthTries 3
 MaxSessions 4
 MaxStartups 10:30:60
@@ -28,4 +29,11 @@ KexAlgorithms {{ cloison_hardening_ssh_kex | join(',') }}
 Ciphers {{ cloison_hardening_ssh_ciphers | join(',') }}
 MACs {{ cloison_hardening_ssh_macs | join(',') }}
 HostKeyAlgorithms {{ cloison_hardening_ssh_hostkey_algorithms | join(',') }}
-PubkeyAcceptedAlgorithms {{ cloison_hardening_ssh_pubkey_algorithms | join(',') }}
+PubkeyAcceptedAlgorithms {{ cloison_hardening_ssh_populations.values() | flatten | unique | join(',') }}
+RequiredRSASize {{ cloison_hardening_ssh_rsa_min_bits }}
+
+# Types de clés par population (un bloc Match se termine avec ce fichier inclus).
+{% for group, algs in cloison_hardening_ssh_populations.items() %}
+Match Group {{ group }}
+    PubkeyAcceptedAlgorithms {{ algs | join(',') }}
+{% endfor %}

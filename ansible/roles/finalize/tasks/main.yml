@@ -13,6 +13,14 @@
   ansible.builtin.raw: rm -rf /root/.ansible /home/*/.ansible /tmp/ansible-* /var/tmp/ansible-*
   changed_when: false
 
+# Pris en compte au prochain démarrage : la session Ansible en cours n'est pas coupée.
+- name: Service sshd non activé dans l'image finale (ADR-0027)
+  ansible.builtin.raw: sysrc sshd_enable={{ 'YES' if cloison_image_sshd_enabled else 'NO' }}
+  register: cloison_sshd_rc
+  # sysrc affiche « sshd_enable: ancien -> nouveau ».
+  changed_when: >-
+    (cloison_sshd_rc.stdout | regex_search('enable: (\\S+) -> (\\S+)', '\\1', '\\2') | unique | length) == 2
+
 - name: Contrôler l'absence d'interpréteur (bloquant)
   ansible.builtin.raw: |
     re='^({{ cloison_forbidden_interpreters | join('|') }})'

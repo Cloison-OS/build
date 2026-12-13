@@ -3,3 +3,7 @@
 cloison_forbidden_interpreters: [python, perl, ruby, node, tcl, tclsh, lua, php]
 # Toléré tant que la question B7 est ouverte : interpréteur Lua de la base, utilisé par nuageinit.
 cloison_tolerated_interpreters: [/usr/libexec/flua]
+
+# sshd dans l'image finale : non activé (ADR-0027) ; le client l'active explicitement.
+# Le banc le garde actif pour rejouer la personnalisation (inventaire lab).
+cloison_image_sshd_enabled: false

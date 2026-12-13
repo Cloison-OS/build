@@ -100,30 +100,45 @@ cloison_hardening_audit_policy: "cnt,argv"
 cloison_hardening_audit_filesz: "8M"
 cloison_hardening_audit_expire_after: "200M"
 
-# R32, R79, R80 : SSH (Flex seulement ; aucun SSH en Locked, ADR-0010).
-# Algorithmes : ADR-0009 (ANSSI uniquement). Liste à valider ; X25519/ChaCha20 signalés.
-cloison_hardening_ssh_allow_groups: [wheel]
+# R32, R79, R80 : SSH (Flex ; ADR-0027). sshd n'est pas activé dans l'image finale
+# (rôle finalize) ; ces réglages s'appliquent quand le client l'active.
+# Algorithmes : ANSSI, courbes NIST ; signatures Ed25519 exclues (DÉCIDÉ 2026-12-13).
 cloison_hardening_ssh_idle_timeout: 900
+
+# Populations : groupe Unix → types de clés acceptés (DÉCIDÉ 2026-12-13).
+# Seuls les membres de ces groupes peuvent se connecter (AllowGroups).
+cloison_hardening_ssh_populations:
+  cloison-federated:      # utilisateurs fédérés : P-256, clés FIDO2 et WebAuthn (passkeys)
+    - ecdsa-sha2-nistp256
+    - sk-ecdsa-sha2-nistp256@openssh.com
+    - webauthn-sk-ecdsa-sha2-nistp256@openssh.com
+  cloison-local:          # utilisateurs locaux non fédérés, avec TOTP : P-384
+    - ecdsa-sha2-nistp384
+  cloison-service:        # comptes de service : P-521 ou RSA 4096 (jamais pour un humain)
+    - ecdsa-sha2-nistp521
+    - rsa-sha2-512
+    - rsa-sha2-256
+# Membres par population, ex. { cloison-local: [cloison] } (inventaire).
+cloison_hardening_ssh_population_members: {}
+cloison_hardening_ssh_rsa_min_bits: 4096
+
+# Clé d'hôte : ECDSA P-384 seule (générée si absente ; à régénérer par instance).
+cloison_hardening_ssh_hostkey: /etc/ssh/ssh_host_ecdsa384_key
+cloison_hardening_ssh_hostkey_algorithms: [ecdsa-sha2-nistp384]
+
+# Échange de clés (PROPOSÉ) : hybrides post-quantiques d'abord. mlkem768x25519 est
+# gardé : c'est le seul hybride des clients OpenSSH courants (Ubuntu 26.04 : 10.2, sans
+# mlkem768nistp256) et ML-KEM protège même si X25519 était mis en défaut. Puis ECDH NIST.
+# Ciphers AES-GCM seuls (ChaCha20-Poly1305 retiré).
 cloison_hardening_ssh_kex:
   - mlkem768nistp256-sha256
   - mlkem768x25519-sha256
   - ecdh-sha2-nistp384
+  - ecdh-sha2-nistp521
   - ecdh-sha2-nistp256
-  - curve25519-sha256
 cloison_hardening_ssh_ciphers:
   - aes256-gcm@openssh.com
   - aes128-gcm@openssh.com
-  - chacha20-poly1305@openssh.com
-cloison_hardening_ssh_macs:
+cloison_hardening_ssh_macs:   # sans effet avec AES-GCM (AEAD), gardé pour sshd -T
   - hmac-sha2-512-etm@openssh.com
   - hmac-sha2-256-etm@openssh.com
-cloison_hardening_ssh_hostkey_algorithms:
-  - ssh-ed25519
-  - ecdsa-sha2-nistp384
-  - ecdsa-sha2-nistp256
-cloison_hardening_ssh_pubkey_algorithms:
-  - ssh-ed25519
-  - sk-ssh-ed25519@openssh.com
-  - ecdsa-sha2-nistp384
-  - ecdsa-sha2-nistp256
-  - sk-ecdsa-sha2-nistp256@openssh.com

@@ -1,4 +1,50 @@
 ---
+- name: R79 - Groupes des populations SSH
+  ansible.builtin.shell: |
+    pw groupshow {{ item }} >/dev/null 2>&1 && exit 0
+    pw groupadd {{ item }} && echo created
+  loop: "{{ cloison_hardening_ssh_populations.keys() | list }}"
+  register: hardening_ssh_groups
+  changed_when: hardening_ssh_groups.stdout == 'created'
+
+- name: R79 - Membres des populations SSH
+  ansible.builtin.shell: |
+    set -o pipefail
+    case ",$(pw groupshow {{ item.0.key }} | cut -d: -f4)," in
+    *,{{ item.1 }},*) exit 0 ;;
+    esac
+    pw groupmod {{ item.0.key }} -m {{ item.1 }} && echo added
+  loop: "{{ cloison_hardening_ssh_population_members | dict2items | subelements('value') }}"
+  loop_control:
+    label: "{{ item.0.key }} {{ item.1 }}"
+  register: hardening_ssh_members
+  changed_when: hardening_ssh_members.stdout == 'added'
+
+- name: R51 R79 - Script rc de la clé d'hôte ECDSA P-384 (une par instance)
+  ansible.builtin.template:
+    src: cloison_sshhostkey.j2
+    dest: /usr/local/etc/rc.d/cloison_sshhostkey
+    owner: root
+    group: wheel
+    mode: "0555"
+    validate: /bin/sh -n %s
+
+- name: R51 R79 - Activer la génération de la clé d'hôte
+  community.general.sysrc:
+    name: cloison_sshhostkey_enable
+    value: "YES"
+
+- name: R79 - Clé d'hôte ECDSA P-384
+  ansible.builtin.command: /usr/local/etc/rc.d/cloison_sshhostkey start
+  args:
+    creates: "{{ cloison_hardening_ssh_hostkey }}"
+
+- name: R79 - Pas de génération des autres clés d'hôte au démarrage
+  community.general.sysrc:
+    name: "{{ item }}"
+    value: "NO"
+  loop: [sshd_rsa_enable, sshd_ecdsa_enable, sshd_ed25519_enable, sshd_mldsa44_ed25519_enable]
+
 - name: R79 - Répertoire des fragments sshd
   ansible.builtin.file:
     path: /etc/ssh/sshd_config.d
@@ -8,6 +54,15 @@
     mode: "0755"
 
 # Premier fragment lu : ses valeurs priment (sshd retient la première occurrence).
+- name: R79 - Supprimer les clés d'hôte non utilisées
+  ansible.builtin.file:
+    path: "/etc/ssh/ssh_host_{{ item.0 }}_key{{ item.1 }}"
+    state: absent
+  loop: "{{ ['rsa', 'ecdsa', 'ed25519', 'mldsa44_ed25519'] | product(['', '.pub']) | list }}"
+  loop_control:
+    label: "ssh_host_{{ item.0 }}_key{{ item.1 }}"
+  when: cloison_hardening_ssh_hostkey != '/etc/ssh/ssh_host_' ~ item.0 ~ '_key'
+
 - name: R79 R80 - Fragment de durcissement sshd
   ansible.builtin.template:
     src: sshd-hardening.conf.j2
