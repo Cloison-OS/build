@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# Connexion console (ADR-0029) : comptes locaux uniquement, mot de passe puis
+# code TOTP ou code de secours. Les deux sont toujours demandés : un refus ne dit
+# pas lequel a échoué. pam_self est retiré : aucune connexion sans mot de passe.
+
+auth		required	pam_unix.so		no_warn try_first_pass
+auth		required	/usr/local/lib/security/pam_cloison_totp.so console dir={{ cloison_totp_dir }} window={{ cloison_totp_window }} max_failures={{ cloison_totp_max_failures }} lockout={{ cloison_totp_lockout }}
+
+account		requisite	pam_securetty.so
+account		required	pam_nologin.so
+account		include		system
+
+session		include		system
+
+password	include		system

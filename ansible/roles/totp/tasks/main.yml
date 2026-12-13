@@ -1,0 +1,60 @@
+---
+- name: Binaires compilés présents (playbooks/helpers.yml)
+  ansible.builtin.stat:
+    path: "{{ cloison_artifacts_dir }}/{{ item }}"
+  loop: [pam_cloison_totp.so, cloison-totp]
+  delegate_to: localhost
+  become: false
+  register: totp_artifacts
+  failed_when: not totp_artifacts.stat.exists
+
+- name: Répertoire des modules PAM tiers
+  ansible.builtin.file:
+    path: /usr/local/lib/security
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+- name: Module PAM
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/pam_cloison_totp.so"
+    dest: /usr/local/lib/security/pam_cloison_totp.so
+    owner: root
+    group: wheel
+    mode: "0444"
+
+- name: Outil d'enrôlement et de codes de secours
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-totp"
+    dest: /usr/local/sbin/cloison-totp
+    owner: root
+    group: wheel
+    mode: "0500"
+
+- name: Répertoires des graines et codes (root, 0700)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0700"
+  loop: [/var/db/cloison, "{{ cloison_totp_dir }}"]
+
+# Pris en compte à la prochaine connexion : aucune session en cours n'est touchée.
+- name: Pile PAM de la connexion console (mot de passe puis TOTP ou code de secours)
+  ansible.builtin.template:
+    src: pam-login.j2
+    dest: /etc/pam.d/login
+    owner: root
+    group: wheel
+    mode: "0644"
+  when: cloison_totp_console | bool
+
+- name: Contrôle - second facteur exigé à la console
+  ansible.builtin.command: >-
+    grep -Ec '^auth[[:space:]]+required[[:space:]]+(pam_unix|/usr/local/lib/security/pam_cloison_totp)\.so' /etc/pam.d/login
+  when: cloison_totp_console | bool
+  register: totp_login_check
+  changed_when: false
+  failed_when: totp_login_check.stdout | trim != '2'

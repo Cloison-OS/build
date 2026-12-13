@@ -14,6 +14,8 @@
   roles:
     - rebranding
     - hardening
+    # Second facteur de la console : TOTP ou code de secours (ADR-0029).
+    - totp
     # TOTP en SSH : banc uniquement, l'image n'a pas de SSH (ADR-0029).
     - role: ssh_totp
       when: cloison_image_keep_sshd | default(false) | bool

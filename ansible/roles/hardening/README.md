@@ -72,13 +72,14 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 ## Points à valider
 
 - **SSH** (ADR-0029) : aucun SSH dans l'image, retiré par le rôle `finalize`. Les tâches SSH
-  de ce rôle et le rôle `ssh_totp` ne servent qu'au banc. Le module `pam_cloison_totp` est à
-  brancher sur la connexion console, avec les codes de secours.
+  de ce rôle et le rôle `ssh_totp` ne servent qu'au banc. La console exige mot de passe puis
+  TOTP ou code de secours (rôle `totp`).
 - **Ensembles pkgbase** : tous les métapaquets `FreeBSD-set-*` sont retirés, la base est
   gérée paquet par paquet. Un paquet ajouté à un ensemble par une future version ne sera pas
   installé automatiquement.
 - **securelevel 1** : plus de `kldload` après le démarrage ; tout module (pf, mac_*) doit
   être chargé par `loader.conf` ou `rc.conf`. Seul un redémarrage abaisse le niveau.
 - **Console** : root verrouillé et `insecure` ; le mode mono-utilisateur demande le mot de
-  passe root, donc il est inaccessible. Recours : reconstruction (ADR-0016) ; pour le banc,
+  passe root, donc il est inaccessible. Brise-glace : comptes locaux avec mot de passe puis TOTP
+  ou code de secours (rôle `totp`, ADR-0029) ; ouverture en Locked : question B27. Pour le banc,
   accès par SSH et `doas`.

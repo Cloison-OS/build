@@ -1,8 +1,4 @@
 ---
-# TOTP en SSH (ADR-0027, B23) : module PAM CloisonOS, HMAC-SHA-256/512 uniquement.
-# Binaires compilés par playbooks/helpers.yml (dépôt helpers).
+# TOTP en SSH, banc uniquement : l'image n'a pas de SSH (ADR-0029).
+# Module, outil et paramètres (cloison_totp_*) : rôle totp.
 cloison_ssh_totp_population: cloison-local
-cloison_ssh_totp_dir: /var/db/cloison/totp
-cloison_ssh_totp_window: 1          # périodes tolérées de part et d'autre (dérive d'horloge)
-cloison_ssh_totp_max_failures: 5
-cloison_ssh_totp_lockout: 300       # secondes

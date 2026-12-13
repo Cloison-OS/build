@@ -1,0 +1,9 @@
+---
+# TOTP et codes de secours (ADR-0029) : module PAM CloisonOS, HMAC-SHA-256/512 uniquement,
+# codes de secours en Argon2id. Binaires compilés par playbooks/helpers.yml (dépôt helpers).
+cloison_totp_dir: /var/db/cloison/totp
+cloison_totp_window: 1          # périodes tolérées de part et d'autre (dérive d'horloge)
+cloison_totp_max_failures: 5
+cloison_totp_lockout: 300       # secondes
+# Connexion console : comptes locaux, mot de passe puis TOTP ou code de secours (brise-glace).
+cloison_totp_console: true
