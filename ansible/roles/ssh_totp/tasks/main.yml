@@ -1,0 +1,76 @@
+---
+- name: Binaires compilés présents (playbooks/helpers.yml)
+  ansible.builtin.stat:
+    path: "{{ cloison_artifacts_dir }}/{{ item }}"
+  loop: [pam_cloison_totp.so, cloison-totp]
+  delegate_to: localhost
+  become: false
+  register: ssh_totp_artifacts
+  failed_when: not ssh_totp_artifacts.stat.exists
+
+- name: Répertoire des modules PAM tiers
+  ansible.builtin.file:
+    path: /usr/local/lib/security
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+- name: Module PAM
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/pam_cloison_totp.so"
+    dest: /usr/local/lib/security/pam_cloison_totp.so
+    owner: root
+    group: wheel
+    mode: "0444"
+
+- name: Outil d'enrôlement
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-totp"
+    dest: /usr/local/sbin/cloison-totp
+    owner: root
+    group: wheel
+    mode: "0500"
+
+- name: Répertoires des graines (root, 0700)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0700"
+  loop: [/var/db/cloison, "{{ cloison_ssh_totp_dir }}"]
+
+- name: Pile PAM de sshd (second facteur TOTP seul en auth)
+  ansible.builtin.template:
+    src: pam-sshd.j2
+    dest: /etc/pam.d/sshd
+    owner: root
+    group: wheel
+    mode: "0644"
+  notify: Recharger sshd (TOTP)
+
+- name: Fragment sshd (PAM, clé publique puis TOTP pour la population)
+  ansible.builtin.template:
+    src: sshd-totp.conf.j2
+    dest: /etc/ssh/sshd_config.d/20-cloison-totp.conf
+    owner: root
+    group: wheel
+    mode: "0600"
+    # Fragment seul : la clé d'hôte est déclarée par le fragment du rôle hardening.
+    validate: /usr/sbin/sshd -t -f %s -o HostKey={{ cloison_hardening_ssh_hostkey | default('/etc/ssh/ssh_host_ecdsa384_key') }}
+  notify: Recharger sshd (TOTP)
+
+- name: Appliquer avant contrôle
+  ansible.builtin.meta: flush_handlers
+
+# Contrôle sur un membre réel de la population (sshd -T résout ses groupes).
+- name: Contrôle - TOTP exigé pour la population
+  ansible.builtin.command: >-
+    /usr/sbin/sshd -T -C user={{ ssh_totp_check_user }},host=check,addr=127.0.0.1
+  vars:
+    ssh_totp_check_user: "{{ (cloison_hardening_ssh_population_members | default({}))[cloison_ssh_totp_population] | default([]) | first }}"
+  when: ((cloison_hardening_ssh_population_members | default({}))[cloison_ssh_totp_population] | default([])) | length > 0
+  register: ssh_totp_sshd
+  changed_when: false
+  failed_when: "'authenticationmethods publickey,keyboard-interactive:pam' not in ssh_totp_sshd.stdout | lower"

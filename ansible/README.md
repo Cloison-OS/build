@@ -13,6 +13,19 @@ ansible-playbook playbooks/flex.yml
 
 Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, utilisateur `cloison`, élévation `doas`).
 
+## Helpers compilés (TOTP en SSH)
+
+L'appliance n'a pas de compilateur : les helpers C du dépôt `helpers` sont compilés et testés
+sur la VM `build0` du banc, puis copiés par les rôles.
+
+```sh
+ansible-playbook playbooks/helpers.yml   # build0 : make, vecteurs RFC 6238, rapatriement dans artifacts/
+ansible-playbook playbooks/flex.yml      # rôle ssh_totp : module PAM, cloison-totp, sshd
+```
+
+Enrôlement d'un compte de la population `cloison-local` : `doas cloison-totp enroll <utilisateur>`.
+L'automatisation (Ansible) utilise un compte de la population `cloison-service` (clé P-521, sans TOTP).
+
 ## Écran de démarrage
 
 Rôle `rebranding`, variable `cloison_bootsplash` (activé par défaut) :

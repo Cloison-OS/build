@@ -1,7 +1,7 @@
 ---
 ansible_user: cloison
-# Compte local non fédéré : clé ECDSA P-384 (ADR-0027).
-ansible_ssh_private_key_file: ~/.ssh/cloisonos_lab_ecdsa384
+# Automatisation = compte de service : clé ECDSA P-521, sans TOTP (ADR-0027).
+ansible_ssh_private_key_file: ~/.ssh/cloisonos_lab_ecdsa521
 # Clés d'hôte par VM, gérées par le banc (bin/lab) ; VMs recréées souvent.
 cloison_lab_dir: "{{ lookup('env', 'CLOISON_LAB') | default('~/cloisonos/lab', true) }}"
 ansible_ssh_common_args: >-
@@ -11,9 +11,14 @@ ansible_ssh_common_args: >-
 ansible_become_method: community.general.doas
 ansible_python_interpreter: /usr/local/bin/python3
 
-# Population SSH du compte d'administration du banc (rôle hardening, ADR-0027).
+# Population SSH du compte d'automatisation du banc (rôle hardening, ADR-0027).
 cloison_hardening_ssh_population_members:
-  cloison-local: [cloison]
+  cloison-service: [cloison]
+  cloison-local: [operateur]     # compte humain de test du TOTP, créé sur le banc
 
 # Le banc garde sshd actif pour rejouer la personnalisation (image finale : NO).
 cloison_image_sshd_enabled: true
+
+# Sources des helpers C (dépôt helpers) et binaires compilés sur le builder.
+cloison_helpers_src: "{{ lookup('env', 'CLOISON_HELPERS') | default('~/cloisonos/github/helpers', true) }}"
+cloison_artifacts_dir: "{{ playbook_dir }}/../artifacts"

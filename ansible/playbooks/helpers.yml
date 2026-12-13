@@ -1,0 +1,47 @@
+---
+# Compilation des helpers C sur le builder FreeBSD (même version que l'image),
+# tests compris, puis rapatriement des binaires dans artifacts/ (non versionné).
+# L'appliance n'a pas de compilateur (rôle hardening, R58).
+
+- name: Python sur le builder
+  hosts: builder
+  gather_facts: false
+  become: true
+  roles: [python_bootstrap]
+
+- name: Compilation et tests
+  hosts: builder
+  gather_facts: false
+  vars:
+    helpers_build_dir: "/home/{{ ansible_user }}/helpers"
+    helpers_components:
+      - name: pam_cloison_totp
+        artifacts: [pam_cloison_totp.so, cloison-totp]
+  tasks:
+    - name: Copier les sources
+      ansible.builtin.copy:
+        src: "{{ cloison_helpers_src }}/{{ item.name }}/"
+        dest: "{{ helpers_build_dir }}/{{ item.name }}/"
+        mode: preserve
+      loop: "{{ helpers_components }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Compiler et tester (vecteurs RFC 6238)
+      ansible.builtin.command: make clean all test
+      args:
+        chdir: "{{ helpers_build_dir }}/{{ item.name }}"
+      loop: "{{ helpers_components }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: helpers_make
+      changed_when: true
+
+    - name: Rapatrier les binaires
+      ansible.builtin.fetch:
+        src: "{{ helpers_build_dir }}/{{ item.0.name }}/{{ item.1 }}"
+        dest: "{{ cloison_artifacts_dir }}/"
+        flat: true
+      loop: "{{ helpers_components | subelements('artifacts') }}"
+      loop_control:
+        label: "{{ item.1 }}"

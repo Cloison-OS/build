@@ -1,0 +1,5 @@
+---
+- name: Recharger sshd (TOTP)
+  ansible.builtin.service:
+    name: sshd
+    state: reloaded

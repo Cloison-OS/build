@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Second facteur TOTP (ADR-0027) : PAM actif, keyboard-interactive réservé à la
+# population {{ cloison_ssh_totp_population }}, après la clé publique.
+UsePAM yes
+
+Match Group {{ cloison_ssh_totp_population }}
+    KbdInteractiveAuthentication yes
+    AuthenticationMethods publickey,keyboard-interactive:pam
