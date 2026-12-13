@@ -126,7 +126,7 @@ cloison_hardening_ssh_rsa_min_bits: 4096
 cloison_hardening_ssh_hostkey: /etc/ssh/ssh_host_ecdsa384_key
 cloison_hardening_ssh_hostkey_algorithms: [ecdsa-sha2-nistp384]
 
-# Échange de clés (PROPOSÉ) : hybrides post-quantiques d'abord. mlkem768x25519 est
+# Échange de clés (DÉCIDÉ 2026-12-13) : hybrides post-quantiques d'abord. mlkem768x25519 est
 # gardé : c'est le seul hybride des clients OpenSSH courants (Ubuntu 26.04 : 10.2, sans
 # mlkem768nistp256) et ML-KEM protège même si X25519 était mis en défaut. Puis ECDH NIST.
 # Ciphers AES-GCM seuls (ChaCha20-Poly1305 retiré).

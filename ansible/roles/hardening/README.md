@@ -71,9 +71,9 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 
 ## Points à valider
 
-- **SSH** (ADR-0027) : échange de clés et chiffrements PROPOSÉS (hybrides ML-KEM en tête,
-  `mlkem768x25519` conservé pour les clients actuels, AES-GCM seul) ; TOTP par SSH pour la
-  population `cloison-local` (PAM) à instruire.
+- **SSH** (ADR-0027) : TOTP par SSH pour la population `cloison-local` (PAM) à instruire (B23) ;
+  activation temporisée par le client et `ForceCommand` vers le CLI `cloison` : à implémenter
+  avec le CLI.
 - **Ensembles pkgbase** : tous les métapaquets `FreeBSD-set-*` sont retirés, la base est
   gérée paquet par paquet. Un paquet ajouté à un ensemble par une future version ne sera pas
   installé automatiquement.
