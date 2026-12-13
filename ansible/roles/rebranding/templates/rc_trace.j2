@@ -1,0 +1,143 @@
+#jinja2: comment_start_string:'[#[', comment_end_string:']#]'
+# {{ ansible_managed }}
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Écran de démarrage {{ cloison_product }} : logo et barre de progression.
+#
+# Points d'accroche fournis par la base FreeBSD, sans modifier aucun de ses fichiers :
+# - rc_trace() (rc.subr) lit ce fichier dans le shell de /etc/rc, puis appelle
+#   rc_log "<script> <argument>" avant chaque script rc (niveau 0) ;
+# - /etc/rc appelle run_rc_scripts_final() une fois tous les scripts lancés.
+# Actif seulement si la console est muette (boot_mute) : en démarrage verbeux ou
+# mono-utilisateur, rien n'est dessiné. boot_mute ne coupe que le noyau : la sortie
+# des scripts rc est donc détournée, vers /dev/null jusqu'au montage des systèmes de
+# fichiers (FILESYSTEMS), puis vers {{ cloison_bootsplash_log }}.
+# sh POSIX, commandes de /sbin et /bin seulement avant la fin du démarrage.
+
+RC_LEVEL=0
+
+_cs_state=
+_cs_e=$(printf '\033')
+
+# Envoie une séquence complète à chaque terminal.
+_cs_put()
+{
+	for _cs_t in $_cs_ttys; do
+		printf '%s' "$1" 2>/dev/null > "$_cs_t"
+	done
+}
+
+# Ligne centrée : $1 = rang, $2 = texte, $3 = attribut SGR.
+_cs_center()
+{
+	_cs_put "${_cs_e}[$1;1H${_cs_e}[2K${_cs_e}[$(( (80 - ${#2}) / 2 + 1 ))G${_cs_e}[${3:-0}m$2${_cs_e}[0m"
+}
+
+{% set lw = cloison_logo | map('length') | max %}
+{% set tw = cloison_loader_brand | map('length') | max %}
+{% set lc = ((80 - (lw + 3 + tw)) // 2) + 1 %}
+{% set toff = ((cloison_logo | length) - (cloison_loader_brand | length)) // 2 %}
+# Pictogramme et nom côte à côte, puis titre ; $1 = premier rang (2 par défaut).
+_cs_frame()
+{
+	_cs_r=${1:-2}
+	_cs_s="${_cs_e}[0m${_cs_e}[2J${_cs_e}[?25l${_cs_e}[1;34m"
+	_cs_row=$_cs_r
+	while IFS= read -r _cs_l; do
+		_cs_s="${_cs_s}${_cs_e}[${_cs_row};{{ lc }}H${_cs_l}"
+		_cs_row=$((_cs_row + 1))
+	done <<'CLOISON_LOGO'
+{% for line in cloison_logo %}
+{{ line }}
+{% endfor %}
+CLOISON_LOGO
+	_cs_s="${_cs_s}${_cs_e}[0;1m"
+	_cs_row=$((_cs_r + {{ toff }}))
+	while IFS= read -r _cs_l; do
+		_cs_s="${_cs_s}${_cs_e}[${_cs_row};{{ lc + lw + 3 }}H${_cs_l}"
+		_cs_row=$((_cs_row + 1))
+	done <<'CLOISON_NAME'
+{% for line in cloison_loader_brand %}
+{{ line }}
+{% endfor %}
+CLOISON_NAME
+	_cs_put "${_cs_s}${_cs_e}[0m"
+	[ -n "$1" ] || _cs_center 17 "{{ cloison_flavor }} {{ cloison_version }}" 1
+}
+
+# Barre : $1 = étape, $2 = texte d'état.
+_cs_bar()
+{
+	_cs_f=$(( $1 * 50 / _cs_total ))
+	[ "$_cs_f" -le 50 ] || _cs_f=50
+	_cs_p=$(( $1 * 100 / _cs_total ))
+	[ "$_cs_p" -le 100 ] || _cs_p=100
+	_cs_put "${_cs_e}[20;14H[${_cs_e}[7m$(printf '%*s' "$_cs_f" '')${_cs_e}[0m$(printf '%*s' $((50 - _cs_f)) '')] $(printf '%3d' "$_cs_p")%"
+	_cs_center 22 "$2"
+}
+
+_cs_init()
+{
+	_cs_state=off
+	[ "$(/sbin/sysctl -n kern.consmute 2>/dev/null)" = 1 ] || return 0
+	_cs_ttys=
+	for _cs_t in {{ cloison_bootsplash_ttys | join(' ') }}; do
+		[ -c "$_cs_t" ] && _cs_ttys="$_cs_ttys $_cs_t"
+	done
+	[ -n "$_cs_ttys" ] || return 0
+	set -- $(/sbin/rcorder ${skip} ${skip_firstboot} /etc/rc.d/* \
+	    ${_localbase:-/usr/local}/etc/rc.d/* 2>/dev/null)
+	_cs_total=$#
+	[ "$_cs_total" -gt 0 ] || _cs_total=1
+	_cs_i=0
+	_cs_state=on
+	_cs_log=
+	exec 8>&1 9>&2 >/dev/null 2>&1		# console sauvegardée en 8 et 9
+	_cs_frame
+}
+
+# Appelée par rc_trace() avant chaque script rc.
+rc_log()
+{
+	[ -n "$_cs_state" ] || _cs_init
+	[ "$_cs_state" = on ] || return 0
+	case "$*" in
+	*start) ;;
+	*) return 0 ;;		# arrêt (rc.shutdown) : rien à dessiner
+	esac
+	_cs_i=$((_cs_i + 1))
+	[ "$_cs_i" -lt "$_cs_total" ] || _cs_total=$((_cs_i + 1))
+	_cs_n=${1%% *}
+	_cs_n=${_cs_n##*/}
+	if [ "$_cs_log" = ready ]; then
+		exec >{{ cloison_bootsplash_log }} 2>&1
+		/bin/chmod 0600 {{ cloison_bootsplash_log }}
+		_cs_log=open
+	fi
+	[ "$_cs_n" != FILESYSTEMS ] || _cs_log=${_cs_log:-ready}
+	_cs_bar "$_cs_i" "Starting ${_cs_n}..."
+}
+
+# Appelée par /etc/rc après le dernier script : écran final compact (logo, état,
+# adresses) laissant place à la bannière et à l'invite de getty sans défilement.
+run_rc_scripts_final()
+{
+	[ "$_cs_state" = on ] || return 0
+	_cs_a=
+	for _cs_if in $(/sbin/ifconfig -l); do
+		case $_cs_if in
+		lo*|pflog*|pfsync*|enc*) continue ;;
+		esac
+		for _cs_ip in $(/sbin/ifconfig "$_cs_if" inet 2>/dev/null | /usr/bin/awk '$1 == "inet" { print $2 }'); do
+			_cs_a="${_cs_a:+$_cs_a   }${_cs_if} ${_cs_ip}"
+		done
+	done
+	_cs_frame 1
+	_cs_center 15 "{{ cloison_product }} {{ cloison_flavor }} {{ cloison_version }} is ready." 1
+	_cs_center 16 "$(/bin/hostname)   ${_cs_a:-no IPv4 address}" 0
+	_cs_put "${_cs_e}[17;1H${_cs_e}[?25h"
+	# La fin de /etc/rc (date) reste dans le journal ; la console est rendue au noyau.
+	exec 8>&- 9>&-
+	/sbin/conscontrol mute off >/dev/null 2>&1
+	_cs_state=done
+}

@@ -16,10 +16,50 @@
     line: '{{ item.key }}="{{ item.value }}"'
   loop:
     - { key: loader_brand, value: "{{ cloison_product_id }}" }
-    - { key: loader_logo, value: "none" }
+    - { key: loader_logo, value: "{{ cloison_product_id }}" }
     - { key: loader_menu_title, value: "Welcome to {{ cloison_product }}" }
     - { key: beastie_disable, value: "{{ 'NO' if cloison_loader_menu else 'YES' }}" }
     - { key: autoboot_delay, value: "{{ cloison_loader_autoboot_delay if cloison_loader_menu else -1 }}" }
+
+- name: Console muette pendant le démarrage (écran de démarrage)
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^boot_mute='
+    line: 'boot_mute="YES"'
+    state: "{{ 'present' if cloison_bootsplash else 'absent' }}"
+
+- name: Démarrage verbeux ou mono-utilisateur sans écran de démarrage (local.lua)
+  ansible.builtin.template:
+    src: local.lua.j2
+    dest: /boot/lua/local.lua
+    owner: root
+    group: wheel
+    mode: "0444"
+    validate: /usr/libexec/flua -e 'assert(loadfile("%s"))'
+
+- name: Répertoire rc.conf.d
+  ansible.builtin.file:
+    path: /etc/rc.conf.d
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+- name: Écran de démarrage (rc_trace)
+  ansible.builtin.template:
+    src: rc_trace.j2
+    dest: /etc/rc.conf.d/rc_trace
+    owner: root
+    group: wheel
+    mode: "0644"
+    validate: /bin/sh -n %s
+  when: cloison_bootsplash
+
+- name: Pas d'écran de démarrage
+  ansible.builtin.file:
+    path: /etc/rc.conf.d/rc_trace
+    state: absent
+  when: not cloison_bootsplash
 
 # --- os-release ------------------------------------------------------------------
 - name: Script rc de génération d'os-release

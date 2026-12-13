@@ -1,0 +1,12 @@
+-- {{ ansible_managed }}
+-- SPDX-License-Identifier: BSD-2-Clause
+-- Chargé par loader.lua (try_include("local")).
+-- Démarrage verbeux ou mono-utilisateur choisi dans le menu : les messages du
+-- noyau et des scripts rc redeviennent visibles (pas d'écran de démarrage).
+local hook = require("hook")
+
+hook.register("kernel.loaded", function()
+	if loader.getenv("boot_verbose") ~= nil or loader.getenv("boot_single") ~= nil then
+		loader.unsetenv("boot_mute")
+	end
+end)

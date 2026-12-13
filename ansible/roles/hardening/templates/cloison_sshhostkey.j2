@@ -1,0 +1,28 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# PROVIDE: cloison_sshhostkey
+# REQUIRE: FILESYSTEMS
+# BEFORE: sshd
+#
+# Clé d'hôte SSH ECDSA P-384 générée au premier démarrage de chaque instance
+# (ADR-0027 ; BP-028 R51). Les générateurs de la base sont désactivés.
+
+. /etc/rc.subr
+
+name=cloison_sshhostkey
+rcvar=cloison_sshhostkey_enable
+start_cmd="${name}_start"
+stop_cmd=":"
+
+cloison_sshhostkey_start()
+{
+	[ -f {{ cloison_hardening_ssh_hostkey }} ] && return 0
+	/usr/bin/ssh-keygen -q -t ecdsa -b 384 -N "" -C "" -f {{ cloison_hardening_ssh_hostkey }}
+	/usr/bin/ssh-keygen -l -f {{ cloison_hardening_ssh_hostkey }}.pub
+}
+
+load_rc_config $name
+: ${cloison_sshhostkey_enable:="NO"}
+run_rc_command "$1"

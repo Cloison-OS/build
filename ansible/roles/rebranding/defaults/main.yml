@@ -23,10 +23,36 @@ cloison_ssh_version_addendum: none
 cloison_loader_menu: true
 cloison_loader_autoboot_delay: 3
 
-# Marque du chargeur de démarrage (loader_brand), une ligne par élément.
+# Nom du produit en ASCII (figlet, police small) : marque du chargeur (loader_brand),
+# au-dessus du menu, et à droite du pictogramme sur l'écran de démarrage.
 cloison_loader_brand:
-  - '  ____ _       _                  ___  ____  '
-  - ' / ___| | ___ (_)___  ___  _ __  / _ \/ ___| '
-  - '| |   | |/ _ \| / __|/ _ \| ''_ \| | | \___ \ '
-  - '| |___| | (_) | \__ \ (_) | | | | |_| |___) |'
-  - ' \____|_|\___/|_|___/\___/|_| |_|\___/|____/ '
+  - '  ___ _     _              ___  ___'
+  - ' / __| |___(_)___ ___ _ _ / _ \/ __|'
+  - '| (__| / _ \ (_-</ _ \ '' \ (_) \__ \'
+  - ' \___|_\___/_/__/\___/_||_\___/|___/'
+
+# Pictogramme du kit de logos (bouclier, tour crénelée, cadenas), en ASCII :
+# logo du chargeur (à droite du menu) et en-tête de l'écran de démarrage.
+cloison_logo:
+  - ' ._______________________.'
+  - ' |   _   _   _   _   _   |'
+  - ' |  | |_| |_| |_| |_| |  |'
+  - ' |  |       ___       |  |'
+  - ' |  |      /   \      |  |'
+  - ' |  |    __|___|__    |  |'
+  - ' |  |   |    o    |   |  |'
+  - ' |  |   |    |    |   |  |'
+  - '  \ |   |_________|   | /'
+  - '   \|_________________|/'
+  - '     \               /'
+  - '       \           /'
+  - '         \_______/'
+
+# Écran de démarrage : messages du noyau et des scripts rc masqués (boot_mute),
+# remplacés par le logo et une barre de progression. Désactivé automatiquement
+# en démarrage verbeux ou mono-utilisateur (menu du chargeur).
+cloison_bootsplash: true
+# Terminaux dessinés : port série et console graphique vt (KVM, noVNC).
+cloison_bootsplash_ttys: [/dev/ttyu0, /dev/ttyv0]
+# Sortie des scripts rc pendant l'écran de démarrage (réécrite à chaque démarrage).
+cloison_bootsplash_log: /var/log/boot.log

@@ -1,6 +1,7 @@
 ---
 ansible_user: cloison
-ansible_ssh_private_key_file: ~/.ssh/cloisonos_lab_ed25519
+# Compte local non fédéré : clé ECDSA P-384 (ADR-0027).
+ansible_ssh_private_key_file: ~/.ssh/cloisonos_lab_ecdsa384
 # Clés d'hôte par VM, gérées par le banc (bin/lab) ; VMs recréées souvent.
 cloison_lab_dir: "{{ lookup('env', 'CLOISON_LAB') | default('~/cloisonos/lab', true) }}"
 ansible_ssh_common_args: >-
@@ -9,3 +10,10 @@ ansible_ssh_common_args: >-
   -o UserKnownHostsFile={{ cloison_lab_dir }}/vms/{{ inventory_hostname }}/known_hosts
 ansible_become_method: community.general.doas
 ansible_python_interpreter: /usr/local/bin/python3
+
+# Population SSH du compte d'administration du banc (rôle hardening, ADR-0027).
+cloison_hardening_ssh_population_members:
+  cloison-local: [cloison]
+
+# Le banc garde sshd actif pour rejouer la personnalisation (image finale : NO).
+cloison_image_sshd_enabled: true
