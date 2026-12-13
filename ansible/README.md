@@ -13,6 +13,21 @@ ansible-playbook playbooks/flex.yml
 
 Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, utilisateur `cloison`, élévation `doas`).
 
+## Écran de démarrage
+
+Rôle `rebranding`, variable `cloison_bootsplash` (activé par défaut) :
+
+- chargeur : nom CloisonOS au-dessus du menu, pictogramme du kit à droite ;
+- démarrage : console du noyau muette (`boot_mute`), logo et barre de progression dessinés
+  sur le port série et la console graphique, puis écran final (état, nom d'hôte, adresses)
+  au-dessus de l'invite de connexion ;
+- accroche sans modifier la base FreeBSD : `/etc/rc.conf.d/rc_trace`, lu par `rc_trace()`
+  de `rc.subr` avant chaque script rc, et `run_rc_scripts_final()` appelée par `/etc/rc` ;
+- diagnostic : sortie des scripts rc dans `/var/log/boot.log` (après le montage des systèmes
+  de fichiers), messages du noyau dans `/var/run/dmesg.boot` ; « Boot Options » du menu,
+  démarrage verbeux ou mono-utilisateur : messages affichés, pas d'écran de démarrage
+  (`/boot/lua/local.lua`).
+
 ## Contrôles (CI)
 
 La CI (`.github/workflows/ci.yml`) exécute, à chaque PR et sur `main` :
