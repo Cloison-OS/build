@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+# Durcissement sshd (BP-028 R32, R79, R80 ; algorithmes ADR-0009). Flex uniquement.
+PermitRootLogin no
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+HostbasedAuthentication no
+AllowGroups {{ cloison_hardening_ssh_allow_groups | join(' ') }}
+MaxAuthTries 3
+MaxSessions 4
+MaxStartups 10:30:60
+LoginGraceTime 30
+StrictModes yes
+PermitUserEnvironment no
+DisableForwarding yes
+PermitTunnel no
+GatewayPorts no
+Compression no
+UseDNS no
+LogLevel VERBOSE
+ClientAliveInterval 300
+ClientAliveCountMax 2
+ChannelTimeout session={{ cloison_hardening_ssh_idle_timeout }}
+UnusedConnectionTimeout {{ cloison_hardening_ssh_idle_timeout }}
+KexAlgorithms {{ cloison_hardening_ssh_kex | join(',') }}
+Ciphers {{ cloison_hardening_ssh_ciphers | join(',') }}
+MACs {{ cloison_hardening_ssh_macs | join(',') }}
+HostKeyAlgorithms {{ cloison_hardening_ssh_hostkey_algorithms | join(',') }}
+PubkeyAcceptedAlgorithms {{ cloison_hardening_ssh_pubkey_algorithms | join(',') }}

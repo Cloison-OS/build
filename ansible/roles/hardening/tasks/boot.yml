@@ -1,0 +1,33 @@
+---
+- name: R8 - Variables du chargeur
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^{{ item.key | regex_escape }}='
+    line: '{{ item.key }}="{{ item.value }}"'
+  loop: "{{ cloison_hardening_loader | dict2items }}"
+
+- name: R5 - Mot de passe du chargeur
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^password='
+    line: 'password="{{ cloison_hardening_loader_password }}"'
+    state: "{{ 'present' if cloison_hardening_loader_password | length > 0 else 'absent' }}"
+  no_log: true
+
+- name: R29 - Restreindre /boot et loader.conf à root
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: wheel
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /boot, mode: "0700" }
+    - { path: /boot/loader.conf, mode: "0600" }
+
+- name: R10 - Niveau de sécurité noyau en fin de démarrage
+  community.general.sysrc:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+  loop:
+    - { name: kern_securelevel_enable, value: "{{ 'YES' if cloison_hardening_securelevel | int > 0 else 'NO' }}" }
+    - { name: kern_securelevel, value: "{{ cloison_hardening_securelevel }}" }

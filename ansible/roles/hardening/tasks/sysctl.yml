@@ -1,0 +1,13 @@
+---
+# Écrit dans /etc/sysctl.conf et appliqué immédiatement.
+- name: R9 R11 R12 R13 R14 - sysctl
+  ansible.builtin.lineinfile:
+    path: /etc/sysctl.conf
+    regexp: '^{{ item.key | regex_escape }}='
+    line: '{{ item.key }}={{ item.value }}'
+    create: true
+    owner: root
+    group: wheel
+    mode: "0600"
+  loop: "{{ cloison_hardening_sysctl_kernel | combine(cloison_hardening_sysctl_network) | dict2items }}"
+  notify: Appliquer sysctl.conf

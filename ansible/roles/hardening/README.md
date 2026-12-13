@@ -1,0 +1,83 @@
+# Rôle `hardening` : BP-028 adapté à FreeBSD (CloisonOS Flex)
+
+Durcissement **par configuration** de l'image Flex, d'après le guide ANSSI
+« Recommandations de configuration d'un système GNU/Linux » (ANSSI-BP-028 v2.0, 03/10/2022),
+transposé à FreeBSD 15.2. Les durcissements compilés relèvent de Locked (ADR-0010) :
+Flex n'est jamais présentée comme conforme BP-028 niveau E.
+
+Chaque tâche porte l'étiquette de sa règle : `ansible-playbook playbooks/flex.yml --tags bp028_r58`.
+Les contrôles finaux (`--tags bp028_verify`) échouent si l'état attendu n'est pas atteint.
+
+## Matrice
+
+Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cible indiquée),
+**N** non applicable à FreeBSD ou au produit.
+
+| Règle | Niv. | Statut | FreeBSD / CloisonOS |
+|---|---|---|---|
+| R1 Matériel | R | C | Hors image (choix d'hébergement, ADR-0021) |
+| R2 BIOS/UEFI | I | C | Hors image |
+| R3 Démarrage sécurisé UEFI | I | C | `loader.efi` signé : à étudier (Locked) |
+| R4 Remplacer les clés préchargées | E | C | Locked |
+| R5 Mot de passe du chargeur | I | P | `password=` dans `loader.conf` si `cloison_hardening_loader_password` ; valeur générée par `cloison-secretd` (ADR-0026) |
+| R6 Protéger la ligne de commande noyau | E | P | `/boot` 0700, `loader.conf` 0600 ; R5 ; intégrité : Locked |
+| R7 IOMMU | R | C | `hw.dmar.enable` / `hw.amdiommu` : à valider sur matériel réel |
+| R8 Options mémoire | I | A | ASLR et PIE actifs par défaut ; `kern.elf64.allow_wx=0` (W^X) |
+| R9 Options noyau | I | A | `security.bsd.*` (visibilité des processus, msgbuf, kenv, mlock), `kern.randompid`, pas de vidage mémoire |
+| R10 Interdire le chargement de modules | R | A | `kern_securelevel=1` en fin de démarrage (2+ en Locked) |
+| R11 Yama (ptrace) | I | A | `security.bsd.unprivileged_proc_debug=0` |
+| R12 Réseau IPv4 | I | A | Pas de redirections ni de routage par la source, `blackhole`, `random_id`, `drop_synfin` |
+| R13 IPv6 | I | P | Conservé (routeur IPv6) mais durci : `ip6.redirect=0`, `icmp6.rediraccept=0` |
+| R14 Systèmes de fichiers | I | A | `hardlink_check_uid/gid=1` |
+| R15–R27 Options de compilation noyau | R/E | C | Équivalents FreeBSD (`src.conf`, noyau) : Locked, patchset (ADR-0011) |
+| R28 Partitionnement | I | A | ZFS : `exec=off` et `setuid=off` sur `/tmp`, `/var/tmp`, `/var/mail` ; `setuid=off`, `devices=off` sur `/home` ; `/var/log`, `/var/audit` déjà `exec=off` |
+| R29 Restreindre `/boot` | R | A | `/boot` 0700 |
+| R30 Comptes inutilisés | M | A | `root` (sans mot de passe dans l'image cloud) et `toor` verrouillés ; `toor` sans shell |
+| R31 Mots de passe robustes | M | A | `pam_passwdqc` (phrase de passe, 15 caractères minimum) ; `nullok` retiré |
+| R32 Expirer les sessions | I | P | SSH : `ChannelTimeout`, `UnusedConnectionTimeout`, `ClientAlive*` ; console : à traiter (`sh` n'a pas `TMOUT`) |
+| R33 Imputabilité de l'administration | I | A | Aucune connexion root directe (`ttys` `insecure`, `PermitRootLogin no`) ; élévation par `doas` journalisée |
+| R34 Désactiver les comptes de service | I | A | Comptes système sans shell ni mot de passe (base FreeBSD) |
+| R35 Comptes de service uniques | I | C | Un utilisateur par démon CloisonOS (`cloison-secretd`...) |
+| R36 umask | R | A | `umask=027` (classe `default` de `login.conf`) |
+| R37 Contrôle d'accès obligatoire | R | C | `mac_bsdextended` pour `cloison-secretd` (ADR-0015) |
+| R38–R44 sudo | R | C | `doas` à la place de sudo ; règles limitées et journalisées en Flex (ADR-0016), aucun en Locked. Banc : `permit nopass :wheel` |
+| R45–R49 AppArmor, SELinux | R/E | N | Équivalents FreeBSD : Capsicum, jails (enclaves, ADR-0004), MAC |
+| R50 Fichiers sensibles | I | A | `/root` 0700, `crontab` 0600, `doas.conf` 0600, `sysctl.conf` 0600, `cron.allow` = root |
+| R51 Secrets dès l'installation | R | C | Clés d'hôte SSH régénérées par instance : étape de scellement de l'image ; secrets générés (ADR-0026) |
+| R52 Sockets et tubes nommés | I | C | Socket de l'API dans `system` (ADR-0025) |
+| R53 Fichiers sans propriétaire | M | A | Contrôle bloquant |
+| R54 Sticky bit | M | A | Contrôle bloquant |
+| R55 Répertoires temporaires par utilisateur | I | N | Aucun utilisateur interactif non administrateur |
+| R56 Éviter setuid/setgid | M | A | Bits retirés partout sauf `su`, `passwd`, `doas` ; contrôle bloquant |
+| R57 Éviter setuid root | R | A | Idem R56 |
+| R58 Paquets strictement nécessaires | M | A | Retrait des ensembles tests, lib32, débogage, du compilateur, des en-têtes et de at, bluetooth, lp, ppp, sendmail (333 → 138 paquets installés sur le banc) |
+| R59 Dépôts de confiance | M | A | Contrôle : dépôts signés (`signature_type: fingerprints`) |
+| R60 Dépôts durcis | R | C | Dépôt CloisonOS (poudriere, Locked) |
+| R61 Mises à jour régulières | M | C | Processus pkgbase et délai de correctif CVE |
+| R62 Services non nécessaires | M | A | `sendmail` NONE, pas de vidage noyau (`dumpdev=NO`), `/tmp` vidé au démarrage |
+| R63 Fonctionnalités des services | I | P | sshd : pas de redirection ni de tunnel (`DisableForwarding`) |
+| R64–R66 Privilèges et cloisonnement des services | R/E | C | Jails par enclave (ADR-0004), Capsicum |
+| R67 PAM authentification distante | I | N | Pas d'annuaire distant via PAM ; SSO via l'API (ADR-0018) |
+| R68 Mots de passe stockés | M | A | `sha512` (`login.conf`) ; argon2id pour les comptes de l'API (ADR-0018) |
+| R69–R70 Bases utilisateur distantes | I | N | Idem R67 |
+| R71 Journalisation | R | P | `syslogd -ss`, journaux lisibles par root seulement ; export distant à prévoir |
+| R72 Journaux dédiés par service | R | C | Démons CloisonOS |
+| R73 Journaliser l'activité (auditd) | R | A | Audit BSM natif : `auditd`, classes `lo,aa,ad,ex`, arguments journalisés |
+| R74–R75 Messagerie locale | I | P | `sendmail` retiré ; `dma` sans écoute réseau ; alias à définir |
+| R76–R77 Scellement et intégrité | E | C | Racine ZFS en lecture seule et `mtree` signé (Locked) |
+| R78 Cloisonner les services réseau | R | C | Enclaves (ADR-0004, ADR-0025) |
+| R79 Durcir les services exposés | I | A | sshd : clé publique seule, `AllowGroups wheel`, algorithmes ADR-0009 |
+| R80 Surface d'attaque réseau | M | P | `syslogd` sans socket réseau ; seul sshd écoute. Limiter sshd à l'enclave `mgmt` : rôle réseau |
+
+## Points à valider
+
+- **Algorithmes SSH** : X25519 (`curve25519`, `mlkem768x25519`) et ChaCha20-Poly1305 sont
+  inclus pour la compatibilité des clients ; à confirmer contre ADR-0009 (ANSSI uniquement).
+- **Ensembles pkgbase** : tous les métapaquets `FreeBSD-set-*` sont retirés, la base est
+  gérée paquet par paquet. Un paquet ajouté à un ensemble par une future version ne sera pas
+  installé automatiquement.
+- **securelevel 1** : plus de `kldload` après le démarrage ; tout module (pf, mac_*) doit
+  être chargé par `loader.conf` ou `rc.conf`. Seul un redémarrage abaisse le niveau.
+- **Console** : root verrouillé et `insecure` ; le mode mono-utilisateur demande le mot de
+  passe root, donc il est inaccessible. Recours : reconstruction (ADR-0016) ; pour le banc,
+  accès par SSH et `doas`.

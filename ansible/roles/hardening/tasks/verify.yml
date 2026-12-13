@@ -1,0 +1,56 @@
+---
+- name: Appliquer les changements en attente avant contrôle
+  ansible.builtin.meta: flush_handlers
+
+- name: Contrôle - valeurs sysctl effectives
+  ansible.builtin.command: sysctl -n {{ item.key }}
+  loop: "{{ cloison_hardening_sysctl_kernel | combine(cloison_hardening_sysctl_network) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}={{ item.value }}"
+  register: hardening_sysctl_now
+  changed_when: false
+  # kern.randompid=1 tire un modulo aléatoire : toute valeur non nulle est conforme.
+  failed_when: >-
+    (hardening_sysctl_now.stdout | int < 1) if item.key == 'kern.randompid'
+    else (hardening_sysctl_now.stdout | trim != item.value | string)
+
+- name: Contrôle - setuid/setgid restants
+  ansible.builtin.command: >-
+    find / ( -path /dev -o -path /proc ) -prune -o
+    -type f ( -perm -4000 -o -perm -2000 ) -print
+  register: hardening_setid_after
+  changed_when: false
+  failed_when: hardening_setid_after.stdout_lines | difference(cloison_hardening_setid_allow) | length > 0
+
+- name: Contrôle - R54 répertoires inscriptibles par tous sans sticky bit
+  ansible.builtin.command: >-
+    find / ( -path /dev -o -path /proc ) -prune -o
+    -type d -perm -0002 ! -perm -1000 -print
+  register: hardening_ww
+  changed_when: false
+  failed_when: hardening_ww.stdout_lines | length > 0
+
+- name: Contrôle - R53 fichiers sans propriétaire ou groupe connu
+  ansible.builtin.command: >-
+    find / ( -path /dev -o -path /proc ) -prune -o
+    ( -nouser -o -nogroup ) -print
+  register: hardening_orphans
+  changed_when: false
+  failed_when: hardening_orphans.stdout_lines | length > 0
+
+- name: Contrôle - comptes verrouillés
+  ansible.builtin.command: pw usershow {{ item }}
+  loop: "{{ cloison_hardening_locked_accounts }}"
+  register: hardening_locked
+  changed_when: false
+  failed_when: (hardening_locked.stdout.split(':')[1]) is not match('[*]LOCKED[*]')
+  no_log: true
+
+- name: Contrôle - configuration sshd effective
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: hardening_sshd
+  changed_when: false
+  failed_when: >-
+    ('permitrootlogin no' not in hardening_sshd.stdout | lower) or
+    ('passwordauthentication no' not in hardening_sshd.stdout | lower) or
+    ('ciphers ' ~ (cloison_hardening_ssh_ciphers | join(',')) not in hardening_sshd.stdout | lower)

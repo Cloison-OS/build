@@ -1,0 +1,63 @@
+---
+- name: R50 - Droits des fichiers et répertoires sensibles
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: wheel
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /root, mode: "0700" }
+    - { path: /etc/crontab, mode: "0600" }
+    - { path: /var/cron/tabs, mode: "0700" }
+    - { path: /usr/local/etc/doas.conf, mode: "0600" }
+    - { path: /etc/sysctl.conf, mode: "0600" }
+
+- name: R50 - Seul root peut utiliser crontab (cron.allow)
+  ansible.builtin.copy:
+    dest: /var/cron/allow
+    content: "root\n"
+    owner: root
+    group: wheel
+    mode: "0600"
+
+# R28 : options de montage ZFS (équivalent noexec, nosuid, nodev).
+- name: R28 - Propriétés ZFS
+  ansible.builtin.shell: |
+    set -e
+    ds={{ item.ds }}; prop={{ item.prop }}; want={{ item.value }}
+    zfs list -H -o name "$ds" >/dev/null 2>&1 || { echo absent; exit 0; }
+    cur=$(zfs get -H -o value "$prop" "$ds")
+    [ "$cur" = "$want" ] && { echo ok; exit 0; }
+    zfs set "$prop=$want" "$ds" && echo changed
+  loop:
+    - { ds: zroot/tmp, prop: exec, value: "off" }
+    - { ds: zroot/tmp, prop: setuid, value: "off" }
+    - { ds: zroot/var/tmp, prop: exec, value: "off" }
+    - { ds: zroot/var/tmp, prop: setuid, value: "off" }
+    - { ds: zroot/var/mail, prop: exec, value: "off" }
+    - { ds: zroot/var/mail, prop: setuid, value: "off" }
+    - { ds: zroot/home, prop: setuid, value: "off" }
+    - { ds: zroot/home, prop: devices, value: "off" }
+  loop_control:
+    label: "{{ item.ds }} {{ item.prop }}={{ item.value }}"
+  register: hardening_zfs
+  changed_when: hardening_zfs.stdout == 'changed'
+
+- name: R56 R57 - Exécutables setuid/setgid présents
+  ansible.builtin.command: >-
+    find / ( -path /dev -o -path /proc ) -prune -o
+    -type f ( -perm -4000 -o -perm -2000 ) -print
+  register: hardening_setid
+  changed_when: false
+
+# Les drapeaux schg de la base (su, passwd, chpass...) sont levés puis rétablis.
+- name: R56 R57 - Retirer setuid/setgid hors liste autorisée
+  ansible.builtin.shell: |
+    set -e
+    f='{{ item }}'
+    flags=$(stat -f %Sf "$f")
+    case "$flags" in *schg*) chflags noschg "$f" ;; esac
+    chmod u-s,g-s "$f"
+    case "$flags" in *schg*) chflags schg "$f" ;; esac
+  loop: "{{ hardening_setid.stdout_lines | difference(cloison_hardening_setid_allow) }}"
+  changed_when: true

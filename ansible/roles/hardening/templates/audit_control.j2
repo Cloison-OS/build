@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+# Audit BSM (BP-028 R73). Classes : audit_class(5).
+dir:/var/audit
+dist:off
+flags:{{ cloison_hardening_audit_flags }}
+minfree:5
+naflags:{{ cloison_hardening_audit_naflags }}
+policy:{{ cloison_hardening_audit_policy }}
+filesz:{{ cloison_hardening_audit_filesz }}
+expire-after:{{ cloison_hardening_audit_expire_after }}

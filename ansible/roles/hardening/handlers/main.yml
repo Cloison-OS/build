@@ -1,0 +1,23 @@
+---
+- name: Appliquer sysctl.conf
+  ansible.builtin.service:
+    name: sysctl
+    state: reloaded
+
+- name: Relire ttys
+  ansible.builtin.command: kill -HUP 1
+  changed_when: true
+
+- name: Redémarrer syslogd
+  ansible.builtin.service:
+    name: syslogd
+    state: restarted
+
+- name: Recharger l'audit
+  ansible.builtin.command: audit -s
+  changed_when: true
+
+- name: Recharger sshd (durcissement)
+  ansible.builtin.service:
+    name: sshd
+    state: reloaded

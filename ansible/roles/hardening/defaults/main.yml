@@ -1,0 +1,129 @@
+---
+# Durcissement BP-028 (v2.0, 03/10/2022) adapté à FreeBSD, par configuration (flavor Flex).
+# Chaque tâche porte l'étiquette de sa règle (bp028_rNN). Matrice : README.md du rôle.
+# Flex n'est jamais présentée comme conforme BP-028 E (ADR-0010).
+
+# R8, R9, R11, R14 : noyau, mémoire, ptrace, systèmes de fichiers.
+cloison_hardening_sysctl_kernel:
+  security.bsd.see_other_uids: 0
+  security.bsd.see_other_gids: 0
+  security.bsd.see_jail_proc: 0
+  security.bsd.unprivileged_read_msgbuf: 0
+  security.bsd.unprivileged_proc_debug: 0   # équivalent Yama ptrace_scope (R11)
+  security.bsd.unprivileged_mlock: 0
+  security.bsd.unprivileged_kenv_read: 0
+  security.bsd.hardlink_check_uid: 1        # protected_hardlinks (R14)
+  security.bsd.hardlink_check_gid: 1
+  security.bsd.allow_tiocsti: 0             # injection TTY (annexe A, tiocsti_restrict)
+  kern.randompid: 1
+  kern.elf64.allow_wx: 0                    # W^X strict
+  kern.coredump: 0                          # pas de vidage mémoire (secrets)
+  kern.sugid_coredump: 0
+
+# R12, R13 : pile réseau. Le relayage (forwarding) relève du rôle réseau des enclaves.
+cloison_hardening_sysctl_network:
+  net.inet.ip.redirect: 0
+  net.inet.icmp.drop_redirect: 1
+  net.inet.ip.sourceroute: 0
+  net.inet.ip.accept_sourceroute: 0
+  net.inet.ip.random_id: 1
+  net.inet.icmp.bmcastecho: 0
+  net.inet.icmp.maskrepl: 0
+  net.inet.tcp.drop_synfin: 1
+  net.inet.tcp.blackhole: 2
+  net.inet.udp.blackhole: 1
+  net.inet6.ip6.redirect: 0
+  net.inet6.icmp6.rediraccept: 0
+
+# R8, R10 : variables du chargeur (prises en compte au redémarrage).
+cloison_hardening_loader:
+  security.bsd.allow_destructive_dtrace: "0"
+
+# R10 : niveau de sécurité noyau appliqué en fin de démarrage (rc.conf).
+# 1 : plus de chargement de modules, drapeaux immuables respectés, /dev/mem en lecture seule.
+# Locked : 2 ou plus (ADR-0015). Ne se baisse qu'au redémarrage.
+cloison_hardening_securelevel: 1
+
+# R5 : mot de passe du chargeur (interrompre le démarrage, éditer les variables).
+# Vide : non posé. Valeur générée par cloison-secretd en cible (ADR-0026).
+cloison_hardening_loader_password: ""
+
+# R30, R33 : comptes. root et toor verrouillés, aucune connexion root directe en console.
+cloison_hardening_locked_accounts: [root, toor]
+cloison_hardening_console_root_login: false
+
+# R31, R68 : qualité des mots de passe (pam_passwdqc), pas de mot de passe vide (nullok).
+cloison_hardening_passwdqc: "min=disabled,disabled,disabled,disabled,15 passphrase=3 enforce=everyone retry=3"
+
+# R36 : umask des sessions (login.conf).
+cloison_hardening_umask: "027"
+
+# R56, R57 : seuls exécutables setuid/setgid conservés ; les autres perdent ces bits.
+cloison_hardening_setid_allow:
+  - /usr/bin/su
+  - /usr/bin/passwd
+  - /usr/local/bin/doas
+
+# R58 : paquets de la base retirés (pkgbase). Les ensembles *-dbg, lib32 et tests
+# sont retirés avec leurs membres ; la base restante est marquée « installée explicitement ».
+cloison_hardening_pkg_sets_absent:
+  - FreeBSD-set-tests
+  - FreeBSD-set-lib32
+  - FreeBSD-set-lib32-dbg
+  - FreeBSD-set-base-dbg
+  - FreeBSD-set-kernels-dbg
+cloison_hardening_pkg_absent:   # motifs glob
+  - FreeBSD-at
+  - FreeBSD-atf*            # cadre de tests
+  - FreeBSD-bluetooth*
+  - FreeBSD-lp
+  - FreeBSD-ppp
+  - FreeBSD-sendmail
+  - FreeBSD-clang*          # compilateur et chaîne de compilation (ADR-0012)
+  - FreeBSD-toolchain*
+  - FreeBSD-lld
+  - FreeBSD-lldb
+  - FreeBSD-*-dev           # en-têtes et bibliothèques statiques
+
+# R62 : services (rc.conf).
+cloison_hardening_rc:
+  syslogd_flags: "-ss"        # aucun socket réseau (R80)
+  sendmail_enable: "NONE"
+  dumpdev: "NO"               # pas de vidage noyau sur disque (secrets en mémoire)
+  clear_tmp_enable: "YES"
+  auditd_enable: "YES"        # R73
+
+# R73 : journalisation d'audit BSM (audit_control).
+cloison_hardening_audit_flags: "lo,aa,ad,ex"   # fm (mprotect...) trop bavard
+cloison_hardening_audit_naflags: "lo,aa"
+cloison_hardening_audit_policy: "cnt,argv"
+cloison_hardening_audit_filesz: "8M"
+cloison_hardening_audit_expire_after: "200M"
+
+# R32, R79, R80 : SSH (Flex seulement ; aucun SSH en Locked, ADR-0010).
+# Algorithmes : ADR-0009 (ANSSI uniquement). Liste à valider ; X25519/ChaCha20 signalés.
+cloison_hardening_ssh_allow_groups: [wheel]
+cloison_hardening_ssh_idle_timeout: 900
+cloison_hardening_ssh_kex:
+  - mlkem768nistp256-sha256
+  - mlkem768x25519-sha256
+  - ecdh-sha2-nistp384
+  - ecdh-sha2-nistp256
+  - curve25519-sha256
+cloison_hardening_ssh_ciphers:
+  - aes256-gcm@openssh.com
+  - aes128-gcm@openssh.com
+  - chacha20-poly1305@openssh.com
+cloison_hardening_ssh_macs:
+  - hmac-sha2-512-etm@openssh.com
+  - hmac-sha2-256-etm@openssh.com
+cloison_hardening_ssh_hostkey_algorithms:
+  - ssh-ed25519
+  - ecdsa-sha2-nistp384
+  - ecdsa-sha2-nistp256
+cloison_hardening_ssh_pubkey_algorithms:
+  - ssh-ed25519
+  - sk-ssh-ed25519@openssh.com
+  - ecdsa-sha2-nistp384
+  - ecdsa-sha2-nistp256
+  - sk-ecdsa-sha2-nistp256@openssh.com
