@@ -1,0 +1,14 @@
+-- {{ ansible_managed }}
+-- SPDX-License-Identifier: BSD-2-Clause
+-- Marque {{ cloison_product }} du chargeur (loader_brand="{{ cloison_product_id }}").
+return {
+	brand = {
+		ascii = {
+			image = {
+{% for line in cloison_loader_brand %}
+				[[{{ line }}]],
+{% endfor %}
+			},
+		},
+	},
+}

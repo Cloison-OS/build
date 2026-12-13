@@ -1,0 +1,13 @@
+---
+- name: Régénérer os-release
+  ansible.builtin.command: /usr/local/etc/rc.d/cloison_osrelease onestart
+  changed_when: true
+
+- name: Régénérer motd
+  ansible.builtin.command: /etc/rc.d/motd onestart
+  changed_when: true
+
+- name: Recharger sshd
+  ansible.builtin.service:
+    name: sshd
+    state: reloaded

@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  role_name: python_bootstrap
+  author: CloisonOS
+  description: Installe Python le temps de la personnalisation (retiré par le rôle finalize).
+  license: BSD-2-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: FreeBSD
+      versions: ["all"]

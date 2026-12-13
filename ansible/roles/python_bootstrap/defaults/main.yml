@@ -1,0 +1,3 @@
+---
+# Paquet Python temporaire : présent uniquement pendant la personnalisation (ADR-0025).
+cloison_python_pkg: python3

@@ -1,0 +1,77 @@
+---
+# --- Chargeur de démarrage -------------------------------------------------------
+- name: Marque du chargeur
+  ansible.builtin.template:
+    src: gfx-cloisonos.lua.j2
+    dest: /boot/lua/gfx-{{ cloison_product_id }}.lua
+    owner: root
+    group: wheel
+    mode: "0444"
+    validate: /usr/libexec/flua -e 'assert(loadfile("%s"))'
+
+- name: Activer la marque dans loader.conf
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^{{ item.key }}='
+    line: '{{ item.key }}="{{ item.value }}"'
+  loop:
+    - { key: loader_brand, value: "{{ cloison_product_id }}" }
+    - { key: loader_logo, value: "none" }
+    - { key: loader_menu_title, value: "Welcome to {{ cloison_product }}" }
+    - { key: beastie_disable, value: "{{ 'NO' if cloison_loader_menu else 'YES' }}" }
+    - { key: autoboot_delay, value: "{{ cloison_loader_autoboot_delay if cloison_loader_menu else -1 }}" }
+
+# --- os-release ------------------------------------------------------------------
+- name: Script rc de génération d'os-release
+  ansible.builtin.template:
+    src: cloison_osrelease.j2
+    dest: /usr/local/etc/rc.d/cloison_osrelease
+    owner: root
+    group: wheel
+    mode: "0555"
+  notify: Régénérer os-release
+
+- name: Remplacer le service osrelease de la base
+  community.general.sysrc:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+  loop:
+    - { name: osrelease_enable, value: "NO" }
+    - { name: cloison_osrelease_enable, value: "YES" }
+  notify: Régénérer os-release
+
+# --- Bannières ---------------------------------------------------------------------
+- name: Message d'accueil (motd)
+  ansible.builtin.template:
+    src: motd.template.j2
+    dest: /etc/motd.template
+    owner: root
+    group: wheel
+    mode: "0644"
+  notify: Régénérer motd
+
+- name: Avertissement avant connexion (console et SSH)
+  ansible.builtin.template:
+    src: issue.j2
+    dest: "{{ item }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  loop: [/etc/issue, /etc/issue.net]
+
+- name: Invite de connexion getty
+  ansible.builtin.replace:
+    path: /etc/gettytab
+    regexp: 'im=\\r\\n%s/%m \(%h\) \(%t\)\\r\\n\\r\\n'
+    replace: 'im=\\r\\n{{ cloison_product }} {{ cloison_flavor }}/%m (%h) (%t)\\r\\n\\r\\n'
+
+- name: Bannière et version SSH
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?\s*{{ item.key }}\s'
+    line: "{{ item.key }} {{ item.value }}"
+    validate: /usr/sbin/sshd -t -f %s
+  loop:
+    - { key: Banner, value: "{{ '/etc/issue.net' if cloison_ssh_banner else 'none' }}" }
+    - { key: VersionAddendum, value: "{{ cloison_ssh_version_addendum }}" }
+  notify: Recharger sshd
