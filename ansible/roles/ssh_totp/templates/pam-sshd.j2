@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# PAM de sshd (ADR-0027). La clé publique est vérifiée par sshd ; PAM n'apporte
+# que le second facteur TOTP (keyboard-interactive), jamais de mot de passe.
+
+auth		required	/usr/local/lib/security/pam_cloison_totp.so dir={{ cloison_ssh_totp_dir }} window={{ cloison_ssh_totp_window }} max_failures={{ cloison_ssh_totp_max_failures }} lockout={{ cloison_ssh_totp_lockout }}
+
+account		required	pam_nologin.so
+account		required	pam_login_access.so
+account		required	pam_unix.so
+
+session		required	pam_permit.so
+
+password	required	pam_deny.so

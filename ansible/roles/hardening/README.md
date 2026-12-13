@@ -71,9 +71,9 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 
 ## Points à valider
 
-- **SSH** (ADR-0027) : TOTP par SSH pour la population `cloison-local` (PAM) à instruire (B23) ;
-  activation temporisée par le client et `ForceCommand` vers le CLI `cloison` : à implémenter
-  avec le CLI.
+- **SSH** (ADR-0027) : TOTP de la population `cloison-local` assuré par le rôle `ssh_totp`
+  (module `pam_cloison_totp`, dépôt `helpers`) ; activation temporisée par le client et
+  `ForceCommand` vers le CLI `cloison` : à implémenter avec le CLI.
 - **Ensembles pkgbase** : tous les métapaquets `FreeBSD-set-*` sont retirés, la base est
   gérée paquet par paquet. Un paquet ajouté à un ensemble par une future version ne sera pas
   installé automatiquement.

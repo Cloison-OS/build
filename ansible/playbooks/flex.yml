@@ -11,7 +11,7 @@
 - name: Personnalisation
   hosts: flex
   become: true
-  roles: [rebranding, hardening]
+  roles: [rebranding, hardening, ssh_totp]
 
 - name: Finalisation sans Python
   hosts: flex
