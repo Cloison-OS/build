@@ -1,0 +1,74 @@
+---
+- name: R59 - Dépôts signés uniquement (signature_type fingerprints)
+  ansible.builtin.command: >-
+    grep -c 'signature_type: "fingerprints"' /etc/pkg/FreeBSD.conf
+  register: hardening_pkg_sig
+  changed_when: false
+  failed_when: hardening_pkg_sig.stdout | int < 1
+
+# pkgbase : les métapaquets d'ensembles (FreeBSD-set-*) sont marqués vitaux par le
+# paquet lui-même ; seul pkg delete -f les retire. Ils ne contiennent aucun fichier.
+- name: R58 - Ensembles pkgbase inutiles installés
+  ansible.builtin.command: pkg query '%n' {{ cloison_hardening_pkg_sets_absent | join(' ') }}
+  register: hardening_sets_present
+  changed_when: false
+  failed_when: false
+
+- name: R58 - Retirer les ensembles inutiles puis leurs membres devenus orphelins
+  ansible.builtin.shell: |
+    set -e
+    pkg delete -fy {{ hardening_sets_present.stdout_lines | join(' ') }}
+    pkg autoremove -y
+  when: hardening_sets_present.stdout_lines | length > 0
+  changed_when: true
+
+- name: R58 - Base restante installée automatiquement
+  ansible.builtin.command: pkg query -e '%a = 1' -g '%n' 'FreeBSD-*'
+  register: hardening_base_auto
+  changed_when: false
+  failed_when: hardening_base_auto.rc > 1   # 1 : aucun paquet correspondant
+
+- name: R58 - Marquer la base restante installée explicitement (protège de pkg autoremove)
+  ansible.builtin.command: pkg set -y -A 0 -g 'FreeBSD-*'
+  when: hardening_base_auto.stdout_lines | length > 0
+  changed_when: true
+
+# Les ensembles restants dépendent des paquets à retirer : ils sont retirés aussi,
+# la base est désormais gérée paquet par paquet (inventaire, ADR-0012).
+- name: R58 - Ensembles pkgbase restants
+  ansible.builtin.command: pkg query -g '%n' 'FreeBSD-set-*'
+  register: hardening_sets_left
+  changed_when: false
+  failed_when: hardening_sets_left.rc > 1
+
+- name: R58 - Retirer les ensembles restants (métapaquets sans fichier)
+  ansible.builtin.command: pkg delete -fy {{ hardening_sets_left.stdout_lines | join(' ') }}
+  when:
+    - hardening_sets_left.stdout_lines | length > 0
+    - cloison_hardening_pkg_absent | length > 0
+  changed_when: true
+
+- name: R58 - Paquets de la base inutiles installés
+  ansible.builtin.command: pkg query -g '%n' {{ cloison_hardening_pkg_absent | map('quote') | join(' ') }}
+  register: hardening_pkg_present
+  changed_when: false
+  failed_when: false
+
+- name: R58 - Aucun autre paquet ne dépend des paquets à retirer
+  ansible.builtin.command: pkg query '%rn' {{ hardening_pkg_present.stdout_lines | join(' ') }}
+  register: hardening_pkg_rdeps
+  when: hardening_pkg_present.stdout_lines | length > 0
+  changed_when: false
+  failed_when: hardening_pkg_rdeps.stdout_lines | difference(hardening_pkg_present.stdout_lines) | length > 0
+
+- name: R58 - Retirer les paquets inutiles
+  ansible.builtin.command: pkg delete -y {{ hardening_pkg_present.stdout_lines | join(' ') }}
+  when: hardening_pkg_present.stdout_lines | length > 0
+  changed_when: true
+
+- name: R58 - Contrôle de l'absence des paquets retirés
+  ansible.builtin.command: >-
+    pkg query -g '%n' {{ (cloison_hardening_pkg_sets_absent + cloison_hardening_pkg_absent) | map('quote') | join(' ') }}
+  register: hardening_pkg_left
+  changed_when: false
+  failed_when: hardening_pkg_left.stdout_lines | length > 0

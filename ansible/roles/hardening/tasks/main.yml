@@ -1,0 +1,34 @@
+---
+# Ordre : paquets d'abord (les mises à jour pkgbase rétablissent les bits setuid
+# des fichiers qu'elles installent), contrôles en dernier.
+- name: Paquets (R58, R59)
+  ansible.builtin.import_tasks: packages.yml
+  tags: [bp028_r58, bp028_r59]
+
+- name: Démarrage (R5, R8, R10, R29)
+  ansible.builtin.import_tasks: boot.yml
+  tags: [bp028_r5, bp028_r8, bp028_r10, bp028_r29]
+
+- name: Noyau et réseau (R9, R11, R12, R13, R14)
+  ansible.builtin.import_tasks: sysctl.yml
+  tags: [bp028_r9, bp028_r11, bp028_r12, bp028_r13, bp028_r14]
+
+- name: Comptes et authentification (R30, R31, R33, R36, R68)
+  ansible.builtin.import_tasks: accounts.yml
+  tags: [bp028_r30, bp028_r31, bp028_r33, bp028_r36, bp028_r68]
+
+- name: Fichiers et droits (R28, R50, R54, R56, R57)
+  ansible.builtin.import_tasks: files.yml
+  tags: [bp028_r28, bp028_r50, bp028_r54, bp028_r56, bp028_r57]
+
+- name: Services et journalisation (R62, R71, R73, R80)
+  ansible.builtin.import_tasks: services.yml
+  tags: [bp028_r62, bp028_r71, bp028_r73, bp028_r80]
+
+- name: SSH (R32, R79, R80)
+  ansible.builtin.import_tasks: ssh.yml
+  tags: [bp028_r32, bp028_r79, bp028_r80]
+
+- name: Contrôles
+  ansible.builtin.import_tasks: verify.yml
+  tags: [bp028_verify]

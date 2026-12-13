@@ -1,0 +1,60 @@
+---
+- name: R30 - État des comptes à verrouiller
+  ansible.builtin.command: pw usershow {{ item }}
+  loop: "{{ cloison_hardening_locked_accounts }}"
+  register: hardening_accounts
+  changed_when: false
+  no_log: true
+
+# root est livré sans mot de passe dans l'image cloud : verrouillage prioritaire.
+- name: R30 - Verrouiller root et toor
+  ansible.builtin.command: pw lock {{ item.item }}
+  loop: "{{ hardening_accounts.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: (item.stdout.split(':')[1]) is not match('[*]LOCKED[*]')
+  changed_when: true
+
+- name: R30 - Comptes verrouillés sans shell
+  ansible.builtin.command: pw usermod {{ item.item }} -s /usr/sbin/nologin
+  loop: "{{ hardening_accounts.results | rejectattr('item', 'eq', 'root') }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not item.stdout.strip().endswith(':/usr/sbin/nologin')
+  changed_when: true
+
+- name: R33 - Pas de connexion root directe en console (ttys insecure)
+  ansible.builtin.replace:
+    path: /etc/ttys
+    regexp: '^((?:console|ttyv[0-9a-f]+|ttyu[0-9]+)\s.*\s)secure$'
+    replace: '\1insecure'
+  when: not cloison_hardening_console_root_login
+  notify: Relire ttys
+
+- name: R31 R68 - Refuser les mots de passe vides (nullok)
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '\s+nullok\b'
+    replace: ''
+  loop: [/etc/pam.d/system, /etc/pam.d/passwd]
+
+- name: R31 - Qualité des mots de passe (pam_passwdqc)
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/passwd
+    regexp: '^password\s+requisite\s+pam_passwdqc\.so'
+    line: "password\trequisite\tpam_passwdqc.so\t\t{{ cloison_hardening_passwdqc }}"
+    insertbefore: '^password\s+required\s+pam_unix\.so'
+
+- name: R36 - umask des sessions (classe default de login.conf)
+  ansible.builtin.replace:
+    path: /etc/login.conf
+    regexp: '^(\s*:umask=)[0-7]+(:\\)$'
+    replace: '\g<1>{{ cloison_hardening_umask }}\g<2>'
+
+# Tâche plutôt que handler : reprise correcte même si un passage précédent a échoué.
+- name: R36 - Base login.conf.db à jour
+  ansible.builtin.shell: |
+    [ /etc/login.conf.db -nt /etc/login.conf ] && exit 0
+    cap_mkdb /etc/login.conf && echo rebuilt
+  register: hardening_capdb
+  changed_when: hardening_capdb.stdout == 'rebuilt'

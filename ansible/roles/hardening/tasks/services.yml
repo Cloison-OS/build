@@ -1,0 +1,29 @@
+---
+- name: R62 R80 - Services (rc.conf)
+  community.general.sysrc:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+  loop: "{{ cloison_hardening_rc | dict2items }}"
+  notify:
+    - Redémarrer syslogd
+
+- name: R73 - Configuration de l'audit BSM
+  ansible.builtin.template:
+    src: audit_control.j2
+    dest: /etc/security/audit_control
+    owner: root
+    group: wheel
+    mode: "0600"
+  notify: Recharger l'audit
+
+- name: R73 - Démarrer auditd
+  ansible.builtin.service:
+    name: auditd
+    state: started
+
+- name: R71 - Journaux lisibles par root seulement
+  ansible.builtin.file:
+    path: "{{ item }}"
+    mode: "0600"
+  loop: [/var/log/messages, /var/log/auth.log, /var/log/security]
+  failed_when: false

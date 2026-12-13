@@ -3,7 +3,7 @@
 Application à une VM FreeBSD (banc QEMU local, ADR-0025) :
 
 1. `python_bootstrap` : installe Python temporairement (module `raw`).
-2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH).
+2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)).
 3. `finalize` : retire Python, nettoie, puis **contrôle bloquant** de l'absence d'interpréteur (module `raw`, sans Python).
 
 ```sh
