@@ -1,0 +1,10 @@
+---
+# Configuration ansible-lint (CI du dépôt build).
+profile: production
+offline: true
+exclude_paths:
+  - collections/
+skip_list:
+  # Convention du projet : les variables portent le préfixe commun cloison_,
+  # partagé entre rôles et inventaires, plutôt qu'un préfixe par rôle.
+  - var-naming[no-role-prefix]

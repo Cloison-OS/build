@@ -1,3 +1,4 @@
+---
 # Exécuté après la suppression de Python : module raw uniquement.
 - name: Retirer Python et les dépendances devenues inutiles
   ansible.builtin.raw: |

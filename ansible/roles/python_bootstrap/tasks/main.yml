@@ -1,3 +1,4 @@
+---
 # Sans Python sur la cible : module raw uniquement, pas de collecte de faits.
 - name: Installer Python temporairement
   ansible.builtin.raw: >-

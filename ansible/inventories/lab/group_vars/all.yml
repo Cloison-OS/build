@@ -1,3 +1,4 @@
+---
 ansible_user: cloison
 ansible_ssh_private_key_file: ~/.ssh/cloisonos_lab_ed25519
 # Clés d'hôte par VM, gérées par le banc (bin/lab) ; VMs recréées souvent.

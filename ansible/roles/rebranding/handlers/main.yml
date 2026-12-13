@@ -1,3 +1,4 @@
+---
 - name: Régénérer os-release
   ansible.builtin.command: /usr/local/etc/rc.d/cloison_osrelease onestart
   changed_when: true

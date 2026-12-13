@@ -1,0 +1,49 @@
+---
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ansible:
+    name: Ansible (yamllint, syntaxe, ansible-lint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Outils
+        run: python -m pip install --no-cache-dir -r requirements-ci.txt
+
+      - name: Collections
+        run: ansible-galaxy collection install -r requirements.yml -p collections
+
+      - name: yamllint
+        run: yamllint --strict --format github .
+
+      - name: Syntaxe des playbooks
+        run: |
+          for p in playbooks/*.yml; do
+            ansible-playbook --syntax-check "$p"
+          done
+
+      - name: ansible-lint
+        run: ansible-lint

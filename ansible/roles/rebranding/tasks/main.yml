@@ -1,3 +1,4 @@
+---
 # --- Chargeur de démarrage -------------------------------------------------------
 - name: Marque du chargeur
   ansible.builtin.template:

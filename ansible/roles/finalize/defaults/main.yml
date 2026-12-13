@@ -1,3 +1,4 @@
+---
 # Contrôle bloquant « aucun interpréteur » (ADR-0012, ADR-0025).
 cloison_forbidden_interpreters: [python, perl, ruby, node, tcl, tclsh, lua, php]
 # Toléré tant que la question B7 est ouverte : interpréteur Lua de la base, utilisé par nuageinit.

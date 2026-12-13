@@ -12,3 +12,14 @@ ansible-playbook playbooks/flex.yml
 ```
 
 Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, utilisateur `cloison`, élévation `doas`).
+
+## Contrôles (CI)
+
+La CI (`.github/workflows/ci.yml`) exécute, à chaque PR et sur `main` :
+
+```sh
+python -m pip install -r requirements-ci.txt
+yamllint --strict .
+ansible-playbook --syntax-check playbooks/flex.yml
+ansible-lint            # profil production, voir .ansible-lint
+```

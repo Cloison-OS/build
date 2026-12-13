@@ -1,3 +1,4 @@
+---
 # Personnalisation de l'image CloisonOS Flex (ADR-0025).
 # Python n'existe sur la cible qu'entre la première et la dernière étape.
 
