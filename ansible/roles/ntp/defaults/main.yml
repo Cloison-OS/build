@@ -1,0 +1,14 @@
+---
+# Synchronisation de l'heure (ADR-0030) : ntpd-rs, NTS obligatoire.
+# Sources NTS uniquement : le gabarit n'accepte aucun autre mode.
+# Serveurs européens publics, vérifiés sur le banc le 2026-12-20.
+cloison_ntp_nts_servers:
+  - ptbtime1.ptb.de
+  - ptbtime2.ptb.de
+  - nts.netnod.se
+  - sth1.nts.netnod.se
+# Nombre de sources qui doivent concorder avant tout réglage de l'horloge.
+cloison_ntp_minimum_agreeing_sources: 3
+# Seuils de pas de l'horloge (secondes) : au-delà, ntpd-rs refuse de régler l'heure.
+cloison_ntp_single_step_panic_threshold: 1800
+cloison_ntp_startup_step_panic_backward: 86400

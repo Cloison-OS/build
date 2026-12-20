@@ -1,0 +1,73 @@
+---
+- name: Assez de sources NTS pour la concordance demandée
+  ansible.builtin.assert:
+    that:
+      - cloison_ntp_nts_servers | length >= cloison_ntp_minimum_agreeing_sources | int
+      - cloison_ntp_minimum_agreeing_sources | int >= 1
+    fail_msg: >-
+      {{ cloison_ntp_nts_servers | length }} source(s) NTS pour
+      {{ cloison_ntp_minimum_agreeing_sources }} concordante(s) exigée(s).
+    quiet: true
+
+# sysrc renvoie aussi les valeurs par défaut (/etc/defaults/rc.conf) : recherche directe.
+- name: Variables rc du ntpd de la base présentes dans rc.conf
+  ansible.builtin.command: grep -E '^(ntpd_enable|ntpd_sync_on_start|ntpdate_enable)=' /etc/rc.conf
+  register: ntp_base_rcvars
+  changed_when: false
+  failed_when: ntp_base_rcvars.rc > 1
+
+- name: Retirer les variables rc du ntpd de la base
+  ansible.builtin.command: sysrc -f /etc/rc.conf -x ntpd_enable ntpd_sync_on_start ntpdate_enable
+  when: ntp_base_rcvars.stdout | length > 0
+  changed_when: true
+  failed_when: false
+
+- name: Retirer le ntpd de la base (pas de NTS, ADR-0030)
+  community.general.pkgng:
+    name: FreeBSD-ntp
+    state: absent
+
+- name: Installer ntpd-rs
+  community.general.pkgng:
+    name: ntpd-rs
+    state: present
+  register: ntp_pkg
+
+# securelevel 1 (rôle hardening) : plus de kldload après le démarrage. Le module MAC
+# mac_ntpd, chargé au boot, permet à ntpd-rs de régler l'horloge sous l'utilisateur ntpd.
+- name: Charger mac_ntpd au démarrage (ntpd-rs sans root)
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^mac_ntpd_load='
+    line: 'mac_ntpd_load="YES"'
+
+- name: Configuration ntpd-rs (sources NTS uniquement)
+  ansible.builtin.template:
+    src: ntp.toml.j2
+    dest: /usr/local/etc/ntpd-rs/ntp.toml
+    owner: root
+    group: wheel
+    mode: "0644"
+    validate: /usr/local/bin/ntp-ctl validate -c %s
+  register: ntp_conf
+
+- name: Rotation du journal
+  ansible.builtin.template:
+    src: newsyslog.conf.j2
+    dest: /etc/newsyslog.conf.d/ntpd-rs.conf
+    owner: root
+    group: wheel
+    mode: "0644"
+
+- name: Activer et démarrer ntpd-rs
+  ansible.builtin.service:
+    name: ntp_daemon
+    enabled: true
+    state: started
+  register: ntp_started
+
+- name: Redémarrer ntpd-rs (configuration ou paquet modifiés)
+  ansible.builtin.service:
+    name: ntp_daemon
+    state: restarted
+  when: (ntp_conf.changed or ntp_pkg.changed) and not ntp_started.changed
