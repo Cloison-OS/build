@@ -1,0 +1,15 @@
+# Géré par Ansible (rôle ntp, ADR-0030) : NTS obligatoire, aucune source NTP non authentifiée.
+[observability]
+log-level = "info"
+observation-path = "/var/run/ntpd-rs/observe"
+{% for server in cloison_ntp_nts_servers %}
+
+[[source]]
+mode = "nts"
+address = "{{ server }}"
+{% endfor %}
+
+[synchronization]
+minimum-agreeing-sources = {{ cloison_ntp_minimum_agreeing_sources }}
+single-step-panic-threshold = {{ cloison_ntp_single_step_panic_threshold }}
+startup-step-panic-threshold = { forward = "inf", backward = {{ cloison_ntp_startup_step_panic_backward }} }

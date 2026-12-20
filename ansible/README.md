@@ -3,7 +3,7 @@
 Application à une VM FreeBSD (banc QEMU local, ADR-0025) :
 
 1. `python_bootstrap` : installe Python temporairement (module `raw`).
-2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)).
+2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `ntp` (heure, voir ci-dessous), puis `totp`.
 3. `finalize` : retire Python, nettoie, **contrôle bloquant** de l'absence d'interpréteur (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
 
 ```sh
@@ -31,6 +31,21 @@ secours, affichés une seule fois) ; nouveau jeu : `doas cloison-totp recovery <
 L'automatisation (Ansible) utilise un compte de la population `cloison-service` (clé P-521, sans TOTP).
 
 L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne sert qu'au banc.
+
+## Heure (rôle `ntp`, ADR-0030)
+
+- **ntpd-rs**, **NTS obligatoire** : le gabarit ne produit que des sources `mode = "nts"` ;
+  serveurs par défaut `cloison_ntp_nts_servers` (PTB, Netnod), au moins
+  `cloison_ntp_minimum_agreeing_sources` (3) sources concordantes avant tout réglage.
+- Le `ntpd` de la base (paquet `FreeBSD-ntp`, sans NTS) est retiré, avec ses variables rc.
+- `mac_ntpd` est chargé par `loader.conf` (le `securelevel 1` interdit `kldload` après le
+  démarrage) : le démon tourne sous l'utilisateur `ntpd`, pas root.
+- La configuration est validée par `ntp-ctl validate` avant d'être posée ; état :
+  `doas ntp-ctl status`. La console affiche l'état de synchronisation du noyau, que ntpd-rs
+  met à jour (vérifié sur le banc).
+- Étape intermédiaire : le démon tourne sur l'hôte tant que les Enclaves n'existent pas dans
+  l'image ; la cible est l'Enclave `mgmt` avec un lien inter-Enclave vers `edge` (ADR-0030).
+  Le script rc du paquet porte le mot-clé `nojail` : à adapter pour la jail.
 
 ## Écran de démarrage
 

@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: ntp
+  author: CloisonOS
+  description: Synchronisation de l'heure par ntpd-rs, NTS obligatoire (ADR-0030).
+  license: BSD-2-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: FreeBSD
+      versions: ["all"]
+dependencies: []
