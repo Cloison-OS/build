@@ -3,7 +3,7 @@
 Application à une VM FreeBSD (banc QEMU local, ADR-0025) :
 
 1. `python_bootstrap` : installe Python temporairement (module `raw`).
-2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `ntp` (heure, voir ci-dessous), puis `totp`.
+2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `dns` et `ntp` (DNS et heure, voir ci-dessous), puis `totp`.
 3. `finalize` : retire Python, nettoie, **contrôle bloquant** de l'absence d'interpréteur (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
 
 ```sh
@@ -32,6 +32,23 @@ L'automatisation (Ansible) utilise un compte de la population `cloison-service` 
 
 L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne sert qu'au banc.
 
+## DNS de la plateforme (rôle `dns`, ADR-0031)
+
+- **local-unbound** de la base (`FreeBSD-local-unbound`, unbound 1.26), en **DNS over TLS
+  seulement** vers `cloison_dns_dot_resolvers` (FDN : `ns0.fdn.fr`, `ns1.fdn.fr`, en IPv4 et
+  IPv6), avec vérification du certificat sur le nom (`adresse@853#nom`). `forward-first: no` :
+  sans résolveur DoT joignable, la réponse est SERVFAIL, jamais une requête en clair.
+- **Validation DNSSEC locale** : ancres de la racine (KSK-2017, KSK-2024) posées une seule
+  fois dans `/var/unbound/root.key`, puis tenues à jour par unbound (RFC 5011). Le script rc ne
+  va donc jamais chercher l'ancre en clair.
+- `resolv.conf` ne pointe que sur `127.0.0.1` et `::1`. `resolvconf=NO` empêche DHCP et les
+  annonces IPv6 de le réécrire.
+- Configuration écrite par le rôle, pas par `local-unbound-setup`, qui reprendrait les
+  résolveurs du DHCP. Validation par `local-unbound-checkconf` avant pose ; état :
+  `doas service local_unbound status`.
+- Étape intermédiaire : sur l'hôte tant que les Enclaves n'existent pas ; cible `mgmt`
+  (ADR-0031).
+
 ## Heure (rôle `ntp`, ADR-0030)
 
 - **ntpd-rs**, **NTS obligatoire** : le gabarit ne produit que des sources `mode = "nts"` ;
@@ -39,6 +56,9 @@ L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne s
   45.13.156.0/29 et 2a00:6420:ffff:ffff::/125, seules destinations autorisées par défaut
   en sortie), au moins
   `cloison_ntp_minimum_agreeing_sources` (3) sources concordantes avant tout réglage.
+- Les adresses des serveurs NTS (`cloison_ntp_nts_static_addresses`) sont inscrites dans
+  `/etc/hosts` : l'heure ne dépend pas du DNS au démarrage (ADR-0031). Le certificat NTS-KE
+  reste vérifié sur le nom.
 - Le `ntpd` de la base (paquet `FreeBSD-ntp`, sans NTS) est retiré, avec ses variables rc.
 - `mac_ntpd` est chargé par `loader.conf` (le `securelevel 1` interdit `kldload` après le
   démarrage) : le démon tourne sous l'utilisateur `ntpd`, pas root.

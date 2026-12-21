@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: dns
+  author: CloisonOS
+  description: Résolution DNS de la plateforme par local-unbound, DNS over TLS seulement (ADR-0031).
+  license: BSD-2-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: FreeBSD
+      versions: ["all"]
+dependencies: []

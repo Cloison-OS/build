@@ -1,0 +1,34 @@
+# Géré par Ansible (rôle dns, ADR-0031) : DNS over TLS seulement, validation DNSSEC locale.
+server:
+        username: unbound
+        directory: /var/unbound
+        chroot: /var/unbound
+        pidfile: /var/run/local_unbound.pid
+        # Écoute locale seulement (127.0.0.1 et ::1, valeur par défaut d'unbound).
+        interface: 127.0.0.1
+        interface: ::1
+        # Validation DNSSEC locale : le bit AD des résolveurs amont n'est pas cru.
+        auto-trust-anchor-file: /var/unbound/root.key
+        # Lu au démarrage, avant le chroot.
+        tls-cert-bundle: /etc/ssl/cert.pem
+        hide-identity: yes
+        hide-version: yes
+        aggressive-nsec: yes
+        so-sndbuf: 0
+
+# Aucun repli : sans résolveur DoT joignable, SERVFAIL (forward-first: no).
+forward-zone:
+        name: "."
+        forward-tls-upstream: yes
+        forward-first: no
+{% for resolver in cloison_dns_dot_resolvers %}
+{% for address in resolver.addresses %}
+        forward-addr: {{ address }}@853#{{ resolver.name }}
+{% endfor %}
+{% endfor %}
+
+# Contrôle local par socket, utilisé par le script rc (local-unbound-control status).
+remote-control:
+        control-enable: yes
+        control-interface: /var/run/local_unbound.ctl
+        control-use-cert: no

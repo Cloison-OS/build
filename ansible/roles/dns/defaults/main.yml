@@ -1,0 +1,14 @@
+---
+# Résolution DNS de la plateforme (ADR-0031) : DNS over TLS seulement, TCP 853.
+# Résolveurs par défaut : FDN (AS20766). Le nom sert à vérifier le certificat.
+# Sortie autorisée par défaut : ces deux /32 et ces deux /128, en TCP 853.
+cloison_dns_dot_resolvers:
+  - name: ns0.fdn.fr
+    addresses: [80.67.169.12, "2001:910:800::12"]
+  - name: ns1.fdn.fr
+    addresses: [80.67.169.40, "2001:910:800::40"]
+# Ancres de confiance DNSSEC de la racine (IANA, root-anchors.xml) : KSK-2017 et
+# KSK-2024. Posées une seule fois ; unbound les tient ensuite à jour (RFC 5011).
+cloison_dns_root_trust_anchors:
+  - ". IN DS 20326 8 2 E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683457104237C7F8EC8D"
+  - ". IN DS 38696 8 2 683D2D0ACB8C9B712A1948B27F741219298D0A450D612C483AF444A4C0FB2B16"

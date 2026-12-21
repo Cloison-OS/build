@@ -41,6 +41,18 @@
     regexp: '^mac_ntpd_load='
     line: 'mac_ntpd_load="YES"'
 
+- name: Adresses des serveurs NTS dans /etc/hosts (heure indépendante du DNS)
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} serveurs NTS (rôle ntp, ADR-0031)"
+    block: |
+      {% for name, addresses in cloison_ntp_nts_static_addresses.items() %}
+      {% for address in addresses %}
+      {{ address }}	{{ name }}
+      {% endfor %}
+      {% endfor %}
+    state: "{{ 'present' if cloison_ntp_nts_static_addresses else 'absent' }}"
+
 - name: Configuration ntpd-rs (sources NTS uniquement)
   ansible.builtin.template:
     src: ntp.toml.j2
