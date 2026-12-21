@@ -1,9 +1,11 @@
 ---
 # Synchronisation de l'heure (ADR-0030) : ntpd-rs, NTS obligatoire.
 # Sources NTS uniquement : le gabarit n'accepte aucun autre mode.
-# Serveurs par défaut : RDEM Systems (AS206014), 45.13.156.1 à .6, tous dans
-# 45.13.156.0/29, seul bloc autorisé par défaut en sortie (TCP 4460, UDP 123).
-# NTS-KE vérifié le 2026-12-21 : aucun renvoi vers un autre serveur ou port.
+# Serveurs par défaut : RDEM Systems (AS206014), 45.13.156.1 à .6 et
+# 2a00:6420:ffff:ffff::1 à ::6, dans 45.13.156.0/29 et 2a00:6420:ffff:ffff::/125,
+# seuls blocs autorisés par défaut en sortie (TCP 4460, UDP 123).
+# NTS-KE vérifié le 2026-12-21 en IPv4 et IPv6 : aucun renvoi vers un autre
+# serveur ou port.
 cloison_ntp_nts_servers:
   - ntp1.rdem-systems.com
   - ntp2.rdem-systems.com
