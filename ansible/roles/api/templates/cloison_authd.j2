@@ -1,0 +1,29 @@
+#!/bin/sh
+# Géré par Ansible (rôle api, cloisonos#19).
+#
+# PROVIDE: cloison_authd
+# REQUIRE: LOGIN syslogd
+# KEYWORD: shutdown
+#
+# cloison-authd : vérification des identifiants pour l'API (root, socket Unix réservé à
+# {{ cloison_api_user }}). Supervisé par daemon(8), redémarré en cas d'arrêt.
+
+. /etc/rc.subr
+
+name="cloison_authd"
+rcvar="cloison_authd_enable"
+load_rc_config $name
+: ${cloison_authd_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -T cloison-authd -r -P ${pidfile} /usr/local/sbin/cloison-authd -u {{ cloison_api_user }} -s {{ cloison_api_run_dir }}/authd.sock -a {{ cloison_api_admin_group }} -p cloison-api"
+start_precmd="${name}_prestart"
+
+cloison_authd_prestart()
+{
+	install -d -o root -g wheel -m 0755 {{ cloison_api_run_dir }}
+}
+
+run_rc_command "$1"

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Géré par Ansible (rôle api, cloisonos#19).
+#
+# PROVIDE: cloison_apid
+# REQUIRE: LOGIN syslogd cloison_authd
+# KEYWORD: shutdown
+#
+# cloison-apid : API v0 minimale, sous {{ cloison_api_user }} (daemon -u), refuse root et
+# un module FIPS 140-3 inactif. N'écoute que sur un socket Unix.
+
+. /etc/rc.subr
+
+name="cloison_apid"
+rcvar="cloison_apid_enable"
+load_rc_config $name
+: ${cloison_apid_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -cert {{ cloison_api_db_dir }}/api.crt -key {{ cloison_api_db_dir }}/api.key -hosts {{ ([ansible_facts['hostname'] | default('cloisonos')] + cloison_api_cert_hosts) | join(',') }}"
+start_precmd="${name}_prestart"
+
+cloison_apid_prestart()
+{
+	install -d -o root -g wheel -m 0755 {{ cloison_api_run_dir }}
+	install -d -o {{ cloison_api_user }} -g {{ cloison_api_user }} -m 0755 {{ cloison_api_socket_dir }}
+}
+
+run_rc_command "$1"

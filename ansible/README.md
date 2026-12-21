@@ -3,7 +3,7 @@
 Application à une VM FreeBSD (banc QEMU local, ADR-0025) :
 
 1. `python_bootstrap` : installe Python temporairement (module `raw`).
-2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `dns` et `ntp` (DNS et heure, voir ci-dessous), puis `totp`.
+2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `dns` et `ntp` (DNS et heure, voir ci-dessous), puis `totp`, puis `api` (API v0 minimale, voir ci-dessous).
 3. `finalize` : retire Python, nettoie, **contrôle bloquant** de l'absence d'interpréteur (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
 
 ```sh
@@ -13,10 +13,13 @@ ansible-playbook playbooks/flex.yml
 
 Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, utilisateur `cloison`, élévation `doas`).
 
-## Helpers compilés (TOTP)
+## Composants compilés (helpers C, démons Go)
 
-L'appliance n'a pas de compilateur : les helpers C du dépôt `helpers` sont compilés et testés
-sur la VM `build0` du banc, puis copiés par les rôles.
+L'appliance n'a pas de compilateur. Le playbook `helpers.yml` compile et teste sur la VM `build0` du banc :
+- les helpers C du dépôt `helpers` (`pam_cloison_totp`, `cloison-totp`, `cloison-authd`) ;
+- le démon Go `cloison-apid` du dépôt `cloisonos` : dernier commit (`git archive`), chaîne `go127` installée sur le builder, `go vet` et tests, binaire statique. Le playbook échoue si le module FIPS 140-3 n'est pas inscrit dans le binaire.
+
+Les binaires sont rapatriés dans `artifacts/` (non versionné), puis copiés par les rôles.
 
 ```sh
 ansible-playbook playbooks/helpers.yml   # build0 : make, vecteurs RFC 6238, rapatriement dans artifacts/
@@ -31,6 +34,14 @@ secours, affichés une seule fois) ; nouveau jeu : `doas cloison-totp recovery <
 L'automatisation (Ansible) utilise un compte de la population `cloison-service` (clé P-521, sans TOTP).
 
 L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne sert qu'au banc.
+
+## API v0 minimale (rôle `api`, cloisonos#19)
+
+- **`cloison-authd`** (root) : vérifie phrase de passe et second facteur par la pile PAM `cloison-api` (`pam_unix` puis `pam_cloison_totp`). Socket `/var/run/cloison/authd.sock`, `0660`, réservé à l'utilisateur de l'API.
+- **`cloison-apid`** : sous l'utilisateur `cloisonapi` (uid 600, sans shell), par `daemon -u`. Il refuse de tourner en root et refuse de démarrer sans module FIPS 140-3. Socket `/var/run/cloison/api/api.sock`, dans son propre répertoire, seul monté dans `mgmt` à terme. Certificat provisoire et clé dans `/var/db/cloison-api` (`0700`), générés au premier démarrage ; l'empreinte est dans `/var/log/messages`.
+- **Groupe `cloison-admin`** (gid 601) : seuls ses membres sont admis à l'API. Le compte initial n'en est jamais membre (ADR-0018).
+- **Scripts rc** : `cloison_authd`, puis `cloison_apid`, supervisés par `daemon(8)` et redémarrés en cas d'arrêt. Ils recréent leurs répertoires de `/var/run` à chaque démarrage. Journal d'audit dans `/var/log/auth.log`.
+- **Pas encore de relais L4** (cloisonos#20) : l'API n'est pas joignable par le réseau. Sur le banc, on la teste par son socket, avec l'en-tête PROXY.
 
 ## DNS de la plateforme (rôle `dns`, ADR-0031)
 

@@ -1,0 +1,103 @@
+---
+- name: Binaires compilés présents (playbooks/helpers.yml)
+  ansible.builtin.stat:
+    path: "{{ cloison_artifacts_dir }}/{{ item }}"
+  loop: [cloison-authd, cloison-apid]
+  delegate_to: localhost
+  become: false
+  register: api_artifacts
+  failed_when: not api_artifacts.stat.exists
+
+- name: Groupe des comptes admis à l'API (le compte initial n'en est jamais membre)
+  ansible.builtin.group:
+    name: "{{ cloison_api_admin_group }}"
+    gid: "{{ cloison_api_admin_gid }}"
+
+- name: Groupe de l'utilisateur de l'API
+  ansible.builtin.group:
+    name: "{{ cloison_api_user }}"
+    gid: "{{ cloison_api_uid }}"
+
+- name: Utilisateur de l'API, sans shell ni répertoire personnel
+  ansible.builtin.user:
+    name: "{{ cloison_api_user }}"
+    uid: "{{ cloison_api_uid }}"
+    group: "{{ cloison_api_user }}"
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+    password: "*"
+    comment: CloisonOS API
+
+- name: Binaire cloison-authd (seul composant privilégié de la connexion)
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-authd"
+    dest: /usr/local/sbin/cloison-authd
+    owner: root
+    group: wheel
+    mode: "0500"
+  notify: Redémarrer cloison_authd
+
+- name: Binaire cloison-apid
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-apid"
+    dest: /usr/local/sbin/cloison-apid
+    owner: root
+    group: wheel
+    mode: "0555"
+  notify: Redémarrer cloison_apid
+
+- name: Pile PAM cloison-api (phrase de passe puis TOTP ou code de secours)
+  ansible.builtin.template:
+    src: cloison-api.pam.j2
+    dest: /etc/pam.d/cloison-api
+    owner: root
+    group: wheel
+    mode: "0644"
+
+- name: Contrôle - pile cloison-api complète
+  ansible.builtin.command: >-
+    grep -Ec '^auth[[:space:]]+required[[:space:]]+(pam_unix|/usr/local/lib/security/pam_cloison_totp)\.so' /etc/pam.d/cloison-api
+  register: api_pam_check
+  changed_when: false
+  failed_when: api_pam_check.stdout | trim != '2'
+
+- name: Répertoire du certificat et de la clé TLS
+  ansible.builtin.file:
+    path: "{{ cloison_api_db_dir }}"
+    state: directory
+    owner: "{{ cloison_api_user }}"
+    group: "{{ cloison_api_user }}"
+    mode: "0700"
+
+- name: Scripts rc
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/etc/rc.d/{{ item }}"
+    owner: root
+    group: wheel
+    mode: "0555"
+  loop: [cloison_authd, cloison_apid]
+  notify: "Redémarrer {{ item }}"
+
+- name: Activer et démarrer cloison_authd puis cloison_apid
+  ansible.builtin.service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [cloison_authd, cloison_apid]
+
+- name: Appliquer les redémarrages en attente avant les contrôles
+  ansible.builtin.meta: flush_handlers
+
+- name: Contrôle - sockets en place (le démarrage peut prendre quelques secondes)
+  ansible.builtin.wait_for:
+    path: "{{ item }}"
+    timeout: 30
+  loop:
+    - "{{ cloison_api_run_dir }}/authd.sock"
+    - "{{ cloison_api_socket_dir }}/api.sock"
+
+- name: Contrôle - cloison-apid tourne sous l'utilisateur de l'API, pas root
+  ansible.builtin.command: pgrep -U {{ cloison_api_user }} -x cloison-apid
+  changed_when: false
