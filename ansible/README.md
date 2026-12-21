@@ -35,7 +35,9 @@ L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne s
 ## Heure (rôle `ntp`, ADR-0030)
 
 - **ntpd-rs**, **NTS obligatoire** : le gabarit ne produit que des sources `mode = "nts"` ;
-  serveurs par défaut `cloison_ntp_nts_servers` (PTB, Netnod), au moins
+  serveurs par défaut `cloison_ntp_nts_servers` (`ntp1` à `ntp6.rdem-systems.com`, blocs
+  45.13.156.0/29 et 2a00:6420:ffff:ffff::/125, seules destinations autorisées par défaut
+  en sortie), au moins
   `cloison_ntp_minimum_agreeing_sources` (3) sources concordantes avant tout réglage.
 - Le `ntpd` de la base (paquet `FreeBSD-ntp`, sans NTS) est retiré, avec ses variables rc.
 - `mac_ntpd` est chargé par `loader.conf` (le `securelevel 1` interdit `kldload` après le

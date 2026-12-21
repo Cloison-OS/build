@@ -1,12 +1,18 @@
 ---
 # Synchronisation de l'heure (ADR-0030) : ntpd-rs, NTS obligatoire.
 # Sources NTS uniquement : le gabarit n'accepte aucun autre mode.
-# Serveurs européens publics, vérifiés sur le banc le 2026-12-20.
+# Serveurs par défaut : RDEM Systems (AS206014), 45.13.156.1 à .6 et
+# 2a00:6420:ffff:ffff::1 à ::6, dans 45.13.156.0/29 et 2a00:6420:ffff:ffff::/125,
+# seuls blocs autorisés par défaut en sortie (TCP 4460, UDP 123).
+# NTS-KE vérifié le 2026-12-21 en IPv4 et IPv6 : aucun renvoi vers un autre
+# serveur ou port.
 cloison_ntp_nts_servers:
-  - ptbtime1.ptb.de
-  - ptbtime2.ptb.de
-  - nts.netnod.se
-  - sth1.nts.netnod.se
+  - ntp1.rdem-systems.com
+  - ntp2.rdem-systems.com
+  - ntp3.rdem-systems.com
+  - ntp4.rdem-systems.com
+  - ntp5.rdem-systems.com
+  - ntp6.rdem-systems.com
 # Nombre de sources qui doivent concorder avant tout réglage de l'horloge.
 cloison_ntp_minimum_agreeing_sources: 3
 # Seuils de pas de l'horloge (secondes) : au-delà, ntpd-rs refuse de régler l'heure.
