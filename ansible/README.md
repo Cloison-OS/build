@@ -17,7 +17,7 @@ Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, ut
 
 L'appliance n'a pas de compilateur. Le playbook `helpers.yml` compile et teste sur la VM `build0` du banc :
 - les helpers C du dépôt `helpers` (`pam_cloison_totp`, `cloison-totp`, `cloison-authd`) ;
-- le démon Go `cloison-apid` du dépôt `cloisonos` : dernier commit (`git archive`), chaîne `go127` installée sur le builder, `go vet` et tests, binaire statique. Le playbook échoue si le module FIPS 140-3 n'est pas inscrit dans le binaire.
+- les démons Go `cloison-apid` et `cloison-relayd` du dépôt `cloisonos` : dernier commit (`git archive`), chaîne `go127` installée sur le builder, `go vet` et tests, binaire statique. Le playbook échoue si le module FIPS 140-3 n'est pas inscrit dans les binaires.
 
 Les binaires sont rapatriés dans `artifacts/` (non versionné), puis copiés par les rôles.
 
@@ -40,8 +40,9 @@ L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne s
 - **`cloison-authd`** (root) : vérifie phrase de passe et second facteur par la pile PAM `cloison-api` (`pam_unix` puis `pam_cloison_totp`). Socket `/var/run/cloison/authd.sock`, `0660`, réservé à l'utilisateur de l'API.
 - **`cloison-apid`** : sous l'utilisateur `cloisonapi` (uid 600, sans shell), par `daemon -u`. Il refuse de tourner en root et refuse de démarrer sans module FIPS 140-3. Socket `/var/run/cloison/api/api.sock`, dans son propre répertoire, seul monté dans `mgmt` à terme. Certificat provisoire et clé dans `/var/db/cloison-api` (`0700`), générés au premier démarrage ; l'empreinte est dans `/var/log/messages`.
 - **Groupe `cloison-admin`** (gid 601) : seuls ses membres sont admis à l'API. Le compte initial n'en est jamais membre (ADR-0018).
-- **Scripts rc** : `cloison_authd`, puis `cloison_apid`, supervisés par `daemon(8)` et redémarrés en cas d'arrêt. Ils recréent leurs répertoires de `/var/run` à chaque démarrage. Journal d'audit dans `/var/log/auth.log`.
-- **Pas encore de relais L4** (cloisonos#20) : l'API n'est pas joignable par le réseau. Sur le banc, on la teste par son socket, avec l'en-tête PROXY.
+- **Scripts rc** : `cloison_authd`, puis `cloison_apid`, puis `cloison_relayd`, supervisés par `daemon(8)` et redémarrés en cas d'arrêt. Ils recréent leurs répertoires de `/var/run` à chaque démarrage. Journal d'audit dans `/var/log/auth.log`.
+- **`cloison-relayd`** (relais L4, cloisonos#20) : TCP 443 de l'interface d'administration (`cloison_mgmt_interface`, `vtnet1` sur le banc), seulement sur ses adresses des plages compilées (ADR-0032). Il démarre en root pour ouvrir le port, puis passe sous `cloisonrelay` (uid 602). Il transmet vers le socket de l'API, précédé d'un en-tête PROXY v2, sans déchiffrer. Le socket de l'API appartient au groupe `cloisonrelay` : seul le relais peut s'y connecter. `cloisonapi` est membre de ce groupe pour pouvoir y rattacher son socket. L'inverse, mettre le relais dans le groupe `cloisonapi`, lui ouvrirait aussi le socket de `cloison-authd`.
+- Sur le banc : `curl -k https://127.0.0.1:8443/v0/status` depuis le poste. QEMU redirige vers le 443 de flex0, et l'API voit l'origine 10.0.3.2.
 
 ## DNS de la plateforme (rôle `dns`, ADR-0031)
 

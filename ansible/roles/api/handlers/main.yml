@@ -8,3 +8,8 @@
   ansible.builtin.service:
     name: cloison_apid
     state: restarted
+
+- name: Redémarrer cloison_relayd
+  ansible.builtin.service:
+    name: cloison_relayd
+    state: restarted

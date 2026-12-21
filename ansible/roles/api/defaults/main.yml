@@ -12,5 +12,12 @@ cloison_api_run_dir: /var/run/cloison
 cloison_api_socket_dir: /var/run/cloison/api
 # Certificat et clé TLS (générés au premier démarrage) ; /var/db/cloison reste root 0700.
 cloison_api_db_dir: /var/db/cloison-api
+# Relais L4 (cloisonos#20) : écoute TCP 443 sur les adresses de l'interface d'administration
+# comprises dans les plages compilées (ADR-0032) ; seul membre du groupe du socket de l'API.
+cloison_relay_user: cloisonrelay
+cloison_relay_uid: 602
+# Interface d'administration : rang 1 (ADR-0025 ; vtnet1 sur le banc).
+cloison_mgmt_interface: vtnet1
+cloison_relay_port: 443
 # Noms et adresses du certificat provisoire (vide : nom d'hôte seulement).
 cloison_api_cert_hosts: []

@@ -57,6 +57,7 @@
   vars:
     go_build_dir: "/home/{{ ansible_user }}/cloisonos"
     go_cmd: go127
+    go_daemons: [cloison-apid, cloison-relayd]
     go_env:
       GOTOOLCHAIN: local
       GOFLAGS: -mod=mod
@@ -105,27 +106,30 @@
       environment: "{{ go_env }}"
       changed_when: false
 
-    - name: Compiler cloison-apid (statique, sans chemins de compilation)
+    - name: Compiler les démons (statiques, sans chemins de compilation)
       ansible.builtin.command: >-
         {{ go_cmd }} build -trimpath
         -ldflags "-s -w -X main.version={{ go_src.stdout_lines[-1] }}"
-        -o cloison-apid ./cmd/cloison-apid
+        -o {{ item }} ./cmd/{{ item }}
       args:
         chdir: "{{ go_build_dir }}"
       environment: "{{ go_env | combine({'CGO_ENABLED': '0'}) }}"
+      loop: "{{ go_daemons }}"
       changed_when: true
 
-    - name: Contrôle - module FIPS 140-3 inscrit dans le binaire
-      ansible.builtin.command: "{{ go_cmd }} version -m cloison-apid"
+    - name: Contrôle - module FIPS 140-3 inscrit dans les binaires
+      ansible.builtin.command: "{{ go_cmd }} version -m {{ item }}"
       args:
         chdir: "{{ go_build_dir }}"
       environment: "{{ go_env }}"
+      loop: "{{ go_daemons }}"
       register: go_buildinfo
       changed_when: false
       failed_when: "'fips140=on' not in go_buildinfo.stdout"
 
-    - name: Rapatrier cloison-apid
+    - name: Rapatrier les démons
       ansible.builtin.fetch:
-        src: "{{ go_build_dir }}/cloison-apid"
+        src: "{{ go_build_dir }}/{{ item }}"
         dest: "{{ cloison_artifacts_dir }}/"
         flat: true
+      loop: "{{ go_daemons }}"
