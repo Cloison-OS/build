@@ -1,0 +1,16 @@
+---
+# API v0 minimale (squelette v0, cloisonos#19) : cloison-apid sans privilège, identifiants
+# vérifiés par cloison-authd (root). Binaires compilés par playbooks/helpers.yml.
+cloison_api_user: cloisonapi
+cloison_api_uid: 600
+# Comptes admis à l'API ; le compte initial n'en est jamais membre (ADR-0018).
+cloison_api_admin_group: cloison-admin
+cloison_api_admin_gid: 601
+# Sockets : cloison-authd dans /var/run/cloison (root) ; l'API dans son propre répertoire,
+# seul monté dans mgmt à terme (ADR-0025 § 5).
+cloison_api_run_dir: /var/run/cloison
+cloison_api_socket_dir: /var/run/cloison/api
+# Certificat et clé TLS (générés au premier démarrage) ; /var/db/cloison reste root 0700.
+cloison_api_db_dir: /var/db/cloison-api
+# Noms et adresses du certificat provisoire (vide : nom d'hôte seulement).
+cloison_api_cert_hosts: []

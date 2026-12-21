@@ -1,0 +1,7 @@
+# Géré par Ansible (rôle api) : /etc/pam.d/cloison-api, pile de cloison-authd (connexion à
+# l'API). Même contenu que cloison_authd/cloison-api.pam (dépôt helpers), avec le chemin
+# absolu du module installé par le rôle totp. Phrase de passe puis second facteur (TOTP
+# ou code de secours), tous deux requis : un refus ne dit pas lequel a échoué.
+auth		required	pam_unix.so		no_warn
+auth		required	/usr/local/lib/security/pam_cloison_totp.so
+account		required	pam_unix.so

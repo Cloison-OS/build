@@ -23,3 +23,5 @@ cloison_image_keep_sshd: true
 # Sources des helpers C (dépôt helpers) et binaires compilés sur le builder.
 cloison_helpers_src: "{{ lookup('env', 'CLOISON_HELPERS') | default('~/cloisonos/github/helpers', true) }}"
 cloison_artifacts_dir: "{{ playbook_dir }}/../artifacts"
+# Sources des démons Go (dépôt cloisonos), compilés sur le builder (dernier commit).
+cloison_cloisonos_src: "{{ lookup('env', 'CLOISON_CLOISONOS') | default('~/cloisonos/github/cloisonos', true) }}"
