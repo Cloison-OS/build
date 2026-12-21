@@ -18,7 +18,7 @@ load_rc_config $name
 pidfile="/var/run/${name}.pid"
 procname="/usr/sbin/daemon"
 command="/usr/sbin/daemon"
-command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -cert {{ cloison_api_db_dir }}/api.crt -key {{ cloison_api_db_dir }}/api.key -hosts {{ ([ansible_facts['hostname'] | default('cloisonos')] + cloison_api_cert_hosts) | join(',') }}"
+command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -cert {{ cloison_api_db_dir }}/api.crt -key {{ cloison_api_db_dir }}/api.key -socket-group {{ cloison_relay_user }} -hosts {{ ([ansible_facts['hostname'] | default('cloisonos'), ansible_facts[cloison_mgmt_interface]['ipv4'][0]['address'] | default('')] + cloison_api_cert_hosts) | select | join(',') }}"
 start_precmd="${name}_prestart"
 
 cloison_apid_prestart()

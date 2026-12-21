@@ -1,0 +1,24 @@
+#!/bin/sh
+# Géré par Ansible (rôle api, cloisonos#20).
+#
+# PROVIDE: cloison_relayd
+# REQUIRE: NETWORKING cloison_apid
+# KEYWORD: shutdown
+#
+# cloison-relayd : relais L4 de l'API. Démarre en root pour ouvrir le port
+# {{ cloison_relay_port }} sur {{ cloison_mgmt_interface }}, puis passe sous {{ cloison_relay_user }}.
+# N'écoute que sur les adresses de l'interface comprises dans les plages compilées.
+
+. /etc/rc.subr
+
+name="cloison_relayd"
+rcvar="cloison_relayd_enable"
+load_rc_config $name
+: ${cloison_relayd_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -T cloison-relayd -r -P ${pidfile} /usr/local/sbin/cloison-relayd -interface {{ cloison_mgmt_interface }} -port {{ cloison_relay_port }} -user {{ cloison_relay_user }} -upstream {{ cloison_api_socket_dir }}/api.sock"
+
+run_rc_command "$1"

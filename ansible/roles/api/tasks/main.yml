@@ -2,7 +2,7 @@
 - name: Binaires compilés présents (playbooks/helpers.yml)
   ansible.builtin.stat:
     path: "{{ cloison_artifacts_dir }}/{{ item }}"
-  loop: [cloison-authd, cloison-apid]
+  loop: [cloison-authd, cloison-apid, cloison-relayd]
   delegate_to: localhost
   become: false
   register: api_artifacts
@@ -18,16 +18,37 @@
     name: "{{ cloison_api_user }}"
     gid: "{{ cloison_api_uid }}"
 
+- name: Groupe du relais (seul autorisé sur le socket de l'API)
+  ansible.builtin.group:
+    name: "{{ cloison_relay_user }}"
+    gid: "{{ cloison_relay_uid }}"
+
 - name: Utilisateur de l'API, sans shell ni répertoire personnel
   ansible.builtin.user:
     name: "{{ cloison_api_user }}"
     uid: "{{ cloison_api_uid }}"
     group: "{{ cloison_api_user }}"
+    # Membre du groupe du relais : un utilisateur sans privilège ne peut rattacher
+    # son socket qu'à un groupe dont il est membre. L'inverse (relais dans le groupe
+    # de l'API) lui ouvrirait aussi le socket de cloison-authd.
+    groups: ["{{ cloison_relay_user }}"]
+    append: false
     shell: /usr/sbin/nologin
     home: /nonexistent
     create_home: false
     password: "*"
     comment: CloisonOS API
+
+- name: Utilisateur du relais, sans shell ni répertoire personnel
+  ansible.builtin.user:
+    name: "{{ cloison_relay_user }}"
+    uid: "{{ cloison_relay_uid }}"
+    group: "{{ cloison_relay_user }}"
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+    password: "*"
+    comment: CloisonOS relais L4
 
 - name: Binaire cloison-authd (seul composant privilégié de la connexion)
   ansible.builtin.copy:
@@ -46,6 +67,15 @@
     group: wheel
     mode: "0555"
   notify: Redémarrer cloison_apid
+
+- name: Binaire cloison-relayd
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-relayd"
+    dest: /usr/local/sbin/cloison-relayd
+    owner: root
+    group: wheel
+    mode: "0555"
+  notify: Redémarrer cloison_relayd
 
 - name: Pile PAM cloison-api (phrase de passe puis TOTP ou code de secours)
   ansible.builtin.template:
@@ -77,15 +107,15 @@
     owner: root
     group: wheel
     mode: "0555"
-  loop: [cloison_authd, cloison_apid]
+  loop: [cloison_authd, cloison_apid, cloison_relayd]
   notify: "Redémarrer {{ item }}"
 
-- name: Activer et démarrer cloison_authd puis cloison_apid
+- name: Activer et démarrer cloison_authd, cloison_apid puis cloison_relayd
   ansible.builtin.service:
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: [cloison_authd, cloison_apid]
+  loop: [cloison_authd, cloison_apid, cloison_relayd]
 
 - name: Appliquer les redémarrages en attente avant les contrôles
   ansible.builtin.meta: flush_handlers
@@ -101,3 +131,13 @@
 - name: Contrôle - cloison-apid tourne sous l'utilisateur de l'API, pas root
   ansible.builtin.command: pgrep -U {{ cloison_api_user }} -x cloison-apid
   changed_when: false
+
+- name: Contrôle - cloison-relayd tourne sous son utilisateur, pas root
+  ansible.builtin.command: pgrep -U {{ cloison_relay_user }} -x cloison-relayd
+  changed_when: false
+
+- name: Contrôle - relais à l'écoute sur le port d'administration
+  ansible.builtin.wait_for:
+    port: "{{ cloison_relay_port }}"
+    host: "{{ ansible_facts[cloison_mgmt_interface]['ipv4'][0]['address'] }}"
+    timeout: 30
