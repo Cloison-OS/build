@@ -13,6 +13,16 @@ cloison_ntp_nts_servers:
   - ntp4.rdem-systems.com
   - ntp5.rdem-systems.com
   - ntp6.rdem-systems.com
+# Adresses des serveurs NTS, inscrites dans /etc/hosts : l'heure ne dépend pas du DNS
+# au démarrage (ADR-0031). Le certificat NTS-KE reste vérifié sur le nom. Un serveur
+# absent de cette table est résolu par le DNS.
+cloison_ntp_nts_static_addresses:
+  ntp1.rdem-systems.com: [45.13.156.1, "2a00:6420:ffff:ffff::1"]
+  ntp2.rdem-systems.com: [45.13.156.2, "2a00:6420:ffff:ffff::2"]
+  ntp3.rdem-systems.com: [45.13.156.3, "2a00:6420:ffff:ffff::3"]
+  ntp4.rdem-systems.com: [45.13.156.4, "2a00:6420:ffff:ffff::4"]
+  ntp5.rdem-systems.com: [45.13.156.5, "2a00:6420:ffff:ffff::5"]
+  ntp6.rdem-systems.com: [45.13.156.6, "2a00:6420:ffff:ffff::6"]
 # Nombre de sources qui doivent concorder avant tout réglage de l'horloge.
 cloison_ntp_minimum_agreeing_sources: 3
 # Seuils de pas de l'horloge (secondes) : au-delà, ntpd-rs refuse de régler l'heure.

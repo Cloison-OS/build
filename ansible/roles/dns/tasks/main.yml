@@ -1,0 +1,64 @@
+---
+- name: Au moins un résolveur DoT, chacun avec un nom et une adresse
+  ansible.builtin.assert:
+    that:
+      - cloison_dns_dot_resolvers | length >= 1
+      - cloison_dns_dot_resolvers | rejectattr('name', 'defined') | list | length == 0
+      - cloison_dns_dot_resolvers | rejectattr('addresses', 'defined') | list | length == 0
+      - cloison_dns_dot_resolvers | map(attribute='addresses') | map('length') | min >= 1
+      - cloison_dns_root_trust_anchors | length >= 1
+    fail_msg: Résolveurs DoT ou ancres DNSSEC incomplets (rôle dns, ADR-0031).
+    quiet: true
+
+# dhclient passe par resolvconf (sinon il écrit resolv.conf lui-même) : resolvconf est
+# désactivé ici, donc ni DHCP ni les annonces IPv6 ne remplacent le résolveur local.
+- name: Empêcher resolvconf de réécrire resolv.conf
+  ansible.builtin.template:
+    src: resolvconf.conf.j2
+    dest: /etc/resolvconf.conf
+    owner: root
+    group: wheel
+    mode: "0644"
+
+# Posées une seule fois : unbound met ensuite le fichier à jour (RFC 5011). Sans ce
+# fichier, le script rc irait chercher l'ancre en clair (local-unbound-anchor).
+- name: Ancres de confiance DNSSEC de la racine
+  ansible.builtin.template:
+    src: root.key.j2
+    dest: /var/unbound/root.key
+    owner: unbound
+    group: unbound
+    mode: "0644"
+    force: false
+
+- name: Configuration local-unbound (DoT seulement, sans repli)
+  ansible.builtin.template:
+    src: unbound.conf.j2
+    dest: /var/unbound/unbound.conf
+    owner: root
+    group: wheel
+    mode: "0644"
+    validate: /usr/sbin/local-unbound-checkconf %s
+  register: dns_conf
+
+- name: Activer et démarrer local-unbound
+  ansible.builtin.service:
+    name: local_unbound
+    enabled: true
+    state: started
+  register: dns_started
+
+- name: Redémarrer local-unbound (configuration modifiée)
+  ansible.builtin.service:
+    name: local_unbound
+    state: restarted
+  when: dns_conf.changed and not dns_started.changed
+
+# En dernier : le résolveur local répond avant que resolv.conf ne pointe sur lui.
+- name: Résolveur local seul dans resolv.conf
+  ansible.builtin.template:
+    src: resolv.conf.j2
+    dest: /etc/resolv.conf
+    owner: root
+    group: wheel
+    mode: "0644"

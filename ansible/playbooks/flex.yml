@@ -14,6 +14,8 @@
   roles:
     - rebranding
     - hardening
+    # DNS de la plateforme : local-unbound, DNS over TLS seulement (ADR-0031).
+    - dns
     # Heure : ntpd-rs, NTS obligatoire (ADR-0030) ; le TOTP console en dépend.
     - ntp
     # Second facteur de la console : TOTP ou code de secours (ADR-0029).
