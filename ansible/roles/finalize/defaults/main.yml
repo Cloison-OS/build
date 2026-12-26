@@ -40,6 +40,19 @@ cloison_init_rc_files:
   - /etc/rc.conf.d/routing
   - /etc/rc.conf.d/hostname
 
+# Généralisation de la mini-PKI : cloison-apid crée l'autorité de l'appliance à son premier
+# démarrage. Celle que la préparation a créée (rôle api) ne doit pas partir dans l'image, sinon
+# toutes les instances auraient la même racine et la même clé. Répertoires d'état de l'API
+# (-data ; le second est celui par défaut du binaire) : cache scellé (seal/), clé locale de la
+# KEK (seal-local/kek), racine publique (root.crt). Leur contenu est effacé, API arrêtée ; les
+# répertoires restent, avec leurs droits, pour que l'API y recrée son état.
+cloison_api_state_dirs:
+  - /var/db/cloison-api
+  - /var/db/cloison/api
+# Où chercher un état d'autorité oublié (contrôle bloquant), et sous quels noms.
+cloison_pki_search_dirs: [/var/db, /var/run, /etc, /usr/local/etc, /root, /home, /tmp, /var/tmp]
+cloison_pki_state_names: [keystore.json, seal, seal-local, kek, root.crt, api.key, api.crt]
+
 # Aucun SSH dans l'image (ADR-0029) : paquet FreeBSD-ssh, clés et configuration retirés en fin de chaîne.
 # Le banc le garde (inventaire lab) pour rejouer la personnalisation par Ansible.
 cloison_image_keep_sshd: false

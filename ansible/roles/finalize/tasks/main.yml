@@ -77,6 +77,35 @@
   register: cloison_init_reset
   changed_when: "'remis' in cloison_init_reset.stdout"
 
+# Généralisation de la mini-PKI (ADR-0026). L'API est arrêtée d'abord : en marche, elle garde
+# l'autorité en mémoire et récrirait son état. Rien ne la relance ensuite dans ce playbook
+# (finalize est le dernier rôle) : elle redémarre au démarrage suivant, et crée alors une
+# autorité propre à l'instance.
+- name: Arrêter l'API et effacer l'autorité créée pendant la préparation
+  ansible.builtin.raw: |
+    set -e
+    changed=0
+    if [ -x /usr/local/etc/rc.d/cloison_apid ] && service cloison_apid status >/dev/null 2>&1; then
+      service cloison_apid stop >/dev/null
+      changed=1
+    fi
+    n=0
+    while pgrep -x cloison-apid >/dev/null; do
+      n=$((n + 1))
+      if [ "$n" -gt 20 ]; then echo "CLOISON-APID TOURNE ENCORE"; exit 1; fi
+      sleep 1
+    done
+    for d in {{ cloison_api_state_dirs | join(' ') }}; do
+      [ -d "$d" ] || continue
+      if [ -n "$(find "$d" -mindepth 1 -print -quit)" ]; then
+        find "$d" -mindepth 1 -delete
+        changed=1
+      fi
+    done
+    [ "$changed" = 1 ] && echo "API arrêtée, autorité de la préparation effacée" || echo "aucune autorité dans l'image"
+  register: cloison_pki_reset
+  changed_when: "'effacée' in cloison_pki_reset.stdout"
+
 - name: Contrôler l'absence d'interpréteur (bloquant)
   ansible.builtin.raw: |
     re='^({{ cloison_forbidden_interpreters | join('|') }})'
@@ -100,6 +129,22 @@
 - name: Résultat du contrôle
   ansible.builtin.debug:
     msg: "{{ cloison_interp_check.stdout_lines }}"
+
+# Après le dernier démarrage de l'API pendant la préparation, et juste avant le retrait de SSH.
+- name: Contrôler l'absence de clé et de racine de l'autorité (bloquant)
+  ansible.builtin.raw: |
+    left=""
+    pgrep -x cloison-apid >/dev/null && left="$left processus:cloison-apid"
+    for d in {{ cloison_api_state_dirs | join(' ') }}; do
+      [ -d "$d" ] && [ -n "$(find "$d" -mindepth 1 -print -quit)" ] && left="$left $d"
+    done
+    found=$(find {{ cloison_pki_search_dirs | join(' ') }} -xdev \
+      \( {% for n in cloison_pki_state_names %}-name '{{ n }}'{% if not loop.last %} -o {% endif %}{% endfor %} \) -print 2>/dev/null)
+    [ -n "$found" ] && left="$left $(echo $found)"
+    if [ -n "$left" ]; then echo "ÉTAT DE L'AUTORITÉ ENCORE PRÉSENT :$left"; exit 1; fi
+    echo "aucune clé ni racine de l'autorité dans l'image"
+  register: cloison_pki_check
+  changed_when: false
 
 # En dernier : la session Ansible en cours (connexion multiplexée) survit au retrait,
 # le démon encore en mémoire disparaît à l'arrêt de la VM avant la capture de l'image.

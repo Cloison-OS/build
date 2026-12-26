@@ -4,7 +4,7 @@ Application à une VM FreeBSD (banc QEMU local, ADR-0025) :
 
 1. `python_bootstrap` : installe Python temporairement (module `raw`).
 2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `dns` et `ntp` (DNS et heure, voir ci-dessous), puis `totp`, puis `api` (API v0 minimale, voir ci-dessous), puis `init` (cloison-init, voir ci-dessous).
-3. `finalize` : retire Python, puis `flua`, nuageinit et l'installateur (B7, voir ci-dessous), remet cloison-init à l'état initial, nettoie, **contrôle bloquant** de l'absence d'interpréteur, sans aucune tolérance (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
+3. `finalize` : retire Python, puis `flua`, nuageinit et l'installateur (B7, voir ci-dessous), remet cloison-init à l'état initial, arrête l'API et efface l'autorité créée pendant la préparation (généralisation de la mini-PKI, voir ci-dessous), nettoie, **contrôle bloquant** de l'absence d'interpréteur, sans aucune tolérance (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
 
 ```sh
 ansible-galaxy collection install -r requirements.yml -p collections
@@ -44,7 +44,20 @@ L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne s
 - **Groupe `cloison-admin`** (gid 601) : seuls ses membres sont admis à l'API. Le compte initial n'en est jamais membre (ADR-0018).
 - **Scripts rc** : `cloison_authd`, puis `cloison_apid`, puis `cloison_relayd`, supervisés par `daemon(8)` et redémarrés en cas d'arrêt. Ils recréent leurs répertoires de `/var/run` à chaque démarrage. Journal d'audit dans `/var/log/auth.log`.
 - **`cloison-relayd`** (relais L4, cloisonos#20) : TCP 443 de l'interface d'administration (`cloison_mgmt_interface`, `vtnet1` sur le banc), seulement sur ses adresses des plages compilées (ADR-0032). Il démarre en root pour ouvrir le port, puis passe sous `cloisonrelay` (uid 602). Il transmet vers le socket de l'API, précédé d'un en-tête PROXY v2, sans déchiffrer. Le socket de l'API appartient au groupe `cloisonrelay` : seul le relais peut s'y connecter. `cloisonapi` est membre de ce groupe pour pouvoir y rattacher son socket. L'inverse, mettre le relais dans le groupe `cloisonapi`, lui ouvrirait aussi le socket de `cloison-authd`.
-- Sur le banc : `curl -k https://127.0.0.1:8443/v0/status` depuis le poste. QEMU redirige vers le 443 de flex0, et l'API voit l'origine 10.0.3.2. L'inventaire du banc ajoute `127.0.0.1` aux noms du certificat (`cloison_api_cert_hosts`), puisque le poste joint l'API par cette redirection ; avec la racine (`/var/db/cloison-api/root.crt`, à copier depuis la VM), `curl --cacert root.crt https://127.0.0.1:8443/v0/status` vérifie alors la chaîne et le nom.
+- Sur le banc : `curl -k https://127.0.0.1:8443/v0/status` depuis le poste, après un redémarrage de la VM (`finalize` arrête l'API). QEMU redirige vers le 443 de flex0, et l'API voit l'origine 10.0.3.2. L'inventaire du banc ajoute `127.0.0.1` aux noms du certificat (`cloison_api_cert_hosts`), puisque le poste joint l'API par cette redirection ; avec la racine (`/var/db/cloison-api/root.crt`, à copier depuis la VM), `curl --cacert root.crt https://127.0.0.1:8443/v0/status` vérifie alors la chaîne et le nom.
+
+## Généralisation de la mini-PKI (rôle `finalize`)
+
+L'autorité de l'appliance est propre à chaque instance : `cloison-apid` la crée à son premier démarrage (racine, intermédiaires, certificat de l'API, clé locale du cache scellé). Celle que la préparation crée ne doit pas partir dans l'image, sinon toutes les instances auraient la même racine et la même clé.
+
+- **Ordre**, dans une passe de `flex.yml` :
+  1. le rôle `api` démarre `cloison-apid`, qui crée une autorité, et la contrôle (certificat vérifié sur l'adresse d'administration) ;
+  2. `finalize`, dernier rôle, **arrête l'API**, puis efface le contenu de ses répertoires d'état (`cloison_api_state_dirs` : `/var/db/cloison-api`, et `/var/db/cloison/api`, défaut du binaire) : cache scellé (`seal/`), clé locale de la KEK (`seal-local/kek`), racine publique (`root.crt`). Les répertoires restent, avec leurs droits ;
+  3. rien ne relance l'API ensuite : l'effacement a donc lieu après son dernier démarrage de la préparation ;
+  4. **contrôle bloquant**, en fin de rôle : `cloison-apid` ne tourne pas, ses répertoires d'état sont vides, et aucun fichier d'autorité (`cloison_pki_state_names`) ne subsiste sous `cloison_pki_search_dirs`.
+- **Au premier démarrage de l'instance**, l'API crée une nouvelle autorité. L'empreinte de sa racine est dans `/var/log/messages` ; c'est elle que la CLI épingle.
+- **Sur le banc** : après une passe de `flex.yml`, l'API de la VM est arrêtée jusqu'au redémarrage suivant, et chaque passe suivie d'un redémarrage donne une nouvelle racine. Une racine épinglée ou copiée (`root.crt`) est alors à reprendre.
+- `cloison-apid` n'écrit ni clé ni état ailleurs que dans son répertoire d'état (`-data`) : `-local-kek` et `-root-cert`, qui les déplaceraient, ne sont pas passés par le script rc.
 
 ## Initialisation de l'instance (rôle `init`, cloisonos#8)
 
