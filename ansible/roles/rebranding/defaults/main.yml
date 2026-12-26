@@ -3,6 +3,9 @@
 cloison_product: CloisonOS
 cloison_product_id: cloisonos
 cloison_flavor: Flex            # Flex | Locked (ADR-0010)
+# Fichier de flavor : seule source de la flavor pour les binaires (cloison-init, cloison-apid).
+# Une ligne, Flex ou Locked ; absent ou douteux, ils se tiennent pour Locked.
+cloison_flavor_file: /etc/cloison/flavor
 cloison_version: 0.0.0-dev
 cloison_home_url: https://cloison-os.fr/
 cloison_bug_url: https://github.com/Cloison-OS/cloisonos/issues

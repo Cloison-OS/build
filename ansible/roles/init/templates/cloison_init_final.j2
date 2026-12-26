@@ -22,7 +22,7 @@ stop_cmd=":"
 
 cloison_init_final_start()
 {
-	/usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} -flavor {{ cloison_init_flavor_file }} \
+	/usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} -flavor {{ cloison_flavor_file }} \
 		-output {{ cloison_init_output_log }} -api {{ cloison_api_socket_dir | default('/var/run/cloison/api') }}/api.sock final ||
 		warn "initialisation refusée ou incomplète : voir le journal d'audit (auth.log)"
 }

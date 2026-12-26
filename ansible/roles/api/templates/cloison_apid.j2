@@ -6,7 +6,8 @@
 # KEYWORD: shutdown
 #
 # cloison-apid : API v0 minimale, sous {{ cloison_api_user }} (daemon -u), refuse root et
-# un module FIPS 140-3 inactif. N'écoute que sur un socket Unix.
+# un module FIPS 140-3 inactif. N'écoute que sur un socket Unix. Son certificat vient de la
+# mini-PKI de l'appliance, gardée dans le cache scellé de {{ cloison_api_db_dir }} (-data).
 
 . /etc/rc.subr
 
@@ -18,7 +19,20 @@ load_rc_config $name
 pidfile="/var/run/${name}.pid"
 procname="/usr/sbin/daemon"
 command="/usr/sbin/daemon"
-command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -cert {{ cloison_api_db_dir }}/api.crt -key {{ cloison_api_db_dir }}/api.key -socket-group {{ cloison_relay_user }} -hosts {{ ([ansible_facts['hostname'] | default('cloisonos'), ansible_facts[cloison_mgmt_interface]['ipv4'][0]['address'] | default('')] + cloison_api_cert_hosts) | select | join(',') }}"
+# Noms du certificat de l'API (-hosts) : nom d'hôte, adresses de l'interface d'administration
+# {{ cloison_mgmt_interface }} (hors lien local) et noms de l'inventaire. Ils sont relevés à chaque démarrage :
+# la CLI vérifie ainsi le certificat sur l'adresse d'administration, sans nom de serveur à part.
+# Si l'adresse change, l'API réémet son certificat au redémarrage suivant.
+cloison_apid_hosts=$({
+	hostname
+	ifconfig {{ cloison_mgmt_interface }} 2>/dev/null |
+		awk '$1 == "inet" { print $2 } $1 == "inet6" && $2 !~ /^fe80:/ { print $2 }'
+{% for h in cloison_api_cert_hosts %}
+	echo '{{ h }}'
+{% endfor %}
+} | grep -v '^$' | paste -sd, -)
+
+command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -data {{ cloison_api_db_dir }} -flavor {{ cloison_flavor_file }} -socket-group {{ cloison_relay_user }} -hosts ${cloison_apid_hosts}"
 start_precmd="${name}_prestart"
 
 cloison_apid_prestart()

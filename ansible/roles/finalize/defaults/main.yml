@@ -24,6 +24,22 @@ cloison_flua_forbidden_paths:
   - /etc/rc.d/nuageinit_post_net
   - /etc/rc.d/nuageinit_user_data_script
 
+# cloison-init n'intervient qu'au démarrage initial de l'appliance. L'image doit donc partir sans
+# état : ce que cloison-init a écrit pendant la préparation (redémarrages du banc) est effacé, et
+# l'image s'initialise à son premier démarrage. Répertoire d'état, puis fichiers rc.conf.d.
+cloison_init_state_dir: /var/db/cloison-init
+cloison_init_state_files:
+  - state.json
+  - interfaces.json
+  - cloison-pending.json
+  - cloison-applied.json
+  - final.json
+  - audit.pending
+cloison_init_rc_files:
+  - /etc/rc.conf.d/network
+  - /etc/rc.conf.d/routing
+  - /etc/rc.conf.d/hostname
+
 # Aucun SSH dans l'image (ADR-0029) : paquet FreeBSD-ssh, clés et configuration retirés en fin de chaîne.
 # Le banc le garde (inventaire lab) pour rejouer la personnalisation par Ansible.
 cloison_image_keep_sshd: false

@@ -26,7 +26,7 @@ cloison_init_start()
 {
 	# Un refus est journalisé et affiché. Il n'arrête pas le démarrage : ce qui est refusé
 	# n'est pas configuré, et la console reste le recours.
-	/usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} -flavor {{ cloison_init_flavor_file }} \
+	/usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} -flavor {{ cloison_flavor_file }} \
 		-output {{ cloison_init_output_log }} local ||
 		warn "initialisation refusée ou incomplète : journal d'audit dans auth.log après le démarrage"
 }

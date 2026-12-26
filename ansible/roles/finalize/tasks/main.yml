@@ -59,6 +59,24 @@
   register: cloison_flua_removal
   changed_when: "'retirés' in cloison_flua_removal.stdout"
 
+# cloison-init ne rejoue rien sur une appliance déjà initialisée : sans cette remise à zéro,
+# l'image garderait l'initialisation du banc (nom d'hôte, réseau, instance) et ne lirait jamais
+# le datasource de l'instance. Le réseau en place n'est pas touché ; il est récrit au démarrage.
+- name: Remettre cloison-init à l'état initial (l'image s'initialise à son premier démarrage)
+  ansible.builtin.raw: |
+    set -e
+    changed=0
+    state="{% for f in cloison_init_state_files %}{{ cloison_init_state_dir }}/{{ f }} {% endfor %}"
+    for f in $state {{ cloison_init_rc_files | join(' ') }}; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      rm -f "$f"
+      changed=1
+    done
+    if [ -e {{ cloison_init_state_dir }}/state.json ]; then echo "ÉTAT DE CLOISON-INIT ENCORE PRÉSENT"; exit 1; fi
+    [ "$changed" = 1 ] && echo "cloison-init remis à l'état initial" || echo "cloison-init déjà à l'état initial"
+  register: cloison_init_reset
+  changed_when: "'remis' in cloison_init_reset.stdout"
+
 - name: Contrôler l'absence d'interpréteur (bloquant)
   ansible.builtin.raw: |
     re='^({{ cloison_forbidden_interpreters | join('|') }})'

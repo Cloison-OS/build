@@ -7,29 +7,13 @@
   register: init_artifact
   failed_when: not init_artifact.stat.exists
 
-- name: Flavor connue
-  ansible.builtin.assert:
-    that: cloison_flavor in ['Flex', 'Locked']
-    fail_msg: "cloison_flavor doit valoir Flex ou Locked"
-    quiet: true
-
-- name: Répertoire de configuration de CloisonOS
-  ansible.builtin.file:
-    path: "{{ cloison_init_flavor_file | dirname }}"
-    state: directory
-    owner: root
-    group: wheel
-    mode: "0755"
-
-# Lu par cloison-init : bootcmd, runcmd et write_files ne sont acceptés qu'en Flex (ADR-0010).
-# Le fichier doit appartenir à root et n'être modifiable que par lui, sinon la flavor est Locked.
-- name: Fichier de flavor
-  ansible.builtin.copy:
-    content: "{{ cloison_flavor }}\n"
-    dest: "{{ cloison_init_flavor_file }}"
-    owner: root
-    group: wheel
-    mode: "0444"
+# cloison-init n'accepte bootcmd, runcmd et write_files qu'en Flex (ADR-0010). Sans ce fichier,
+# il se tient pour Locked.
+- name: Contrôle - fichier de flavor posé (rôle rebranding)
+  ansible.builtin.command: cat {{ cloison_flavor_file }}
+  register: init_flavor
+  changed_when: false
+  failed_when: init_flavor.stdout | trim != cloison_flavor
 
 # 0555 et non 0500 : cloison-init se relance lui-même sous nobody pour analyser le datasource
 # hors de root (mode capacité). Hors de ce cas, il refuse de tourner sans être root.
@@ -101,9 +85,3 @@
   args:
     executable: /bin/sh
   changed_when: false
-
-- name: Contrôle - flavor lue par cloison-init
-  ansible.builtin.command: cat {{ cloison_init_flavor_file }}
-  register: init_flavor
-  changed_when: false
-  failed_when: init_flavor.stdout | trim != cloison_flavor

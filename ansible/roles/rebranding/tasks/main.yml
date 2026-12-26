@@ -73,6 +73,32 @@
     state: absent
   when: not cloison_bootsplash
 
+# --- Flavor ----------------------------------------------------------------------
+# Posé par le premier rôle : cloison-apid (rôle api) le lit à son démarrage, et refuse la
+# clé locale du cache scellé s'il se croit Locked.
+- name: Flavor connue
+  ansible.builtin.assert:
+    that: cloison_flavor in ['Flex', 'Locked']
+    fail_msg: "cloison_flavor doit valoir Flex ou Locked"
+    quiet: true
+
+- name: Répertoire de configuration de CloisonOS
+  ansible.builtin.file:
+    path: "{{ cloison_flavor_file | dirname }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+# Le fichier appartient à root et lui seul peut l'écrire, sinon la flavor lue est Locked.
+- name: Fichier de flavor
+  ansible.builtin.copy:
+    content: "{{ cloison_flavor }}\n"
+    dest: "{{ cloison_flavor_file }}"
+    owner: root
+    group: wheel
+    mode: "0444"
+
 # --- os-release ------------------------------------------------------------------
 - name: Script rc de génération d'os-release
   ansible.builtin.template:
