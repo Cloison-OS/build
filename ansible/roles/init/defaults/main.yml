@@ -1,0 +1,12 @@
+---
+# cloison-init : agent d'initialisation compatible cloud-init (ADR-0014, cloisonos#8).
+# Binaire compilé par playbooks/helpers.yml (dépôt cloisonos).
+#
+# Fichier de flavor lu par cloison-init : une ligne, Flex ou Locked (cloison_flavor, rôle
+# rebranding). Absent ou mal formé, la flavor est Locked, la plus restrictive.
+cloison_init_flavor_file: /etc/cloison/flavor
+# Répertoire d'état (root, 0700) : instance traitée, attribution des interfaces aux Enclaves
+# (interfaces.json), déclaration cloison: en attente de l'API, journal en attente de syslog.
+cloison_init_state_dir: /var/db/cloison-init
+# Sortie de bootcmd et runcmd (Flex seulement).
+cloison_init_output_log: /var/log/cloison-init-output.log

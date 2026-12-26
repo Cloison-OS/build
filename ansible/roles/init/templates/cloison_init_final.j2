@@ -1,0 +1,30 @@
+#!/bin/sh
+# Géré par Ansible (rôle init, cloisonos#8).
+#
+# PROVIDE: cloison_init_final
+# REQUIRE: LOGIN syslogd cloison_init
+# KEYWORD: nojail
+#
+# cloison-init, étape finale : réseau et journal système démarrés. Rejoue vers syslog le
+# journal d'audit de l'étape locale, exécute runcmd (Flex seulement, une fois par instance) et
+# présente à l'API la déclaration cloison: en attente.
+
+. /etc/rc.subr
+
+name="cloison_init_final"
+desc="Initialisation de l'instance après le réseau (cloison-init)"
+rcvar="cloison_init_enable"
+load_rc_config cloison_init
+: ${cloison_init_enable:="NO"}
+
+start_cmd="cloison_init_final_start"
+stop_cmd=":"
+
+cloison_init_final_start()
+{
+	/usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} -flavor {{ cloison_init_flavor_file }} \
+		-output {{ cloison_init_output_log }} -api {{ cloison_api_socket_dir | default('/var/run/cloison/api') }}/api.sock final ||
+		warn "initialisation refusée ou incomplète : voir le journal d'audit (auth.log)"
+}
+
+run_rc_command "$1"

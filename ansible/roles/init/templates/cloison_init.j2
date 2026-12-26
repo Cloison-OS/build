@@ -1,0 +1,34 @@
+#!/bin/sh
+# Géré par Ansible (rôle init, cloisonos#8).
+#
+# PROVIDE: cloison_init
+# REQUIRE: FILESYSTEMS devmatch
+# BEFORE: hostname netif
+# KEYWORD: nojail
+#
+# cloison-init, étape locale : avant le réseau. Lit le datasource sans réseau (NoCloud ou
+# ConfigDrive), rattache les interfaces aux Enclaves, écrit la configuration réseau et le nom
+# de l'hôte dans /etc/rc.conf.d, que hostname et netif lisent ensuite. À chaque démarrage, mais
+# n'agit qu'une fois par instance.
+
+. /etc/rc.subr
+
+name="cloison_init"
+desc="Initialisation de l'instance avant le réseau (cloison-init)"
+rcvar="cloison_init_enable"
+load_rc_config $name
+: ${cloison_init_enable:="NO"}
+
+start_cmd="cloison_init_start"
+stop_cmd=":"
+
+cloison_init_start()
+{
+	# Un refus est journalisé et affiché. Il n'arrête pas le démarrage : ce qui est refusé
+	# n'est pas configuré, et la console reste le recours.
+	/usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} -flavor {{ cloison_init_flavor_file }} \
+		-output {{ cloison_init_output_log }} local ||
+		warn "initialisation refusée ou incomplète : journal d'audit dans auth.log après le démarrage"
+}
+
+run_rc_command "$1"

@@ -1,0 +1,3 @@
+---
+# Validation de la syntaxe d'un fichier Lua du chargeur, tant que flua est dans l'image.
+rebranding_lua_validate: /usr/libexec/flua -e 'assert(loadfile("%s"))'

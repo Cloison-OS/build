@@ -22,6 +22,8 @@
     - totp
     # API v0 minimale : cloison-apid et cloison-authd (squelette v0, cloisonos#19).
     - api
+    # Initialisation compatible cloud-init, sans interpréteur : cloison-init (ADR-0014, cloisonos#8).
+    - init
     # TOTP en SSH : banc uniquement, l'image n'a pas de SSH (ADR-0029).
     - role: ssh_totp
       when: cloison_image_keep_sshd | default(false) | bool

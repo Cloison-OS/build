@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  role_name: init
+  author: CloisonOS
+  description: Agent cloison-init, compatible cloud-init, avant le réseau puis après (ADR-0014, cloisonos#8).
+  license: BSD-2-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: FreeBSD
+      versions: ["all"]
+dependencies: []

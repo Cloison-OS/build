@@ -21,6 +21,44 @@
   changed_when: >-
     (cloison_sshd_rc.stdout | regex_search('enable: (\\S+) -> (\\S+)', '\\1', '\\2') | unique | length) == 2
 
+# B7 (build#13) : nuageinit ne sert qu'à la préparation, sur l'image FreeBSD officielle.
+# L'image finale s'initialise par cloison-init (rôle init), sans interpréteur. Sans lui,
+# le retrait est refusé : l'image ne traiterait plus cloud-init du tout.
+- name: Retirer flua, nuageinit et l'installateur (B7)
+  ansible.builtin.raw: |
+    set -e
+    if [ ! -x /usr/local/sbin/cloison-init ] || [ ! -x /usr/local/etc/rc.d/cloison_init ]; then
+      echo "CLOISON-INIT ABSENT : nuageinit n'est pas retiré (rôle init requis)"; exit 1
+    fi
+    changed=0
+    # Le motif porte sur « nom-version » : il prend le paquet et ses variantes (-dbg, -dev, -man).
+    pkgs=$(pkg query -g '%n' {% for p in cloison_flua_packages %}'{{ p }}-*' {% endfor %}| sort -u)
+    if [ -n "$pkgs" ]; then
+      env ASSUME_ALWAYS_YES=yes pkg delete -y $pkgs >/dev/null
+      echo "paquets retirés :" $pkgs
+      changed=1
+    fi
+    for v in $(sysrc -f /etc/rc.conf -aN | grep -E '^nuageinit_' || true); do
+      sysrc -f /etc/rc.conf -x "$v" >/dev/null; changed=1
+    done
+    for f in {{ cloison_nuageinit_leftovers | join(' ') }}; do
+      [ -e "$f" ] || continue
+      rm -rf "$f"
+      changed=1
+    done
+    left=""
+    for f in {{ cloison_flua_forbidden_paths | join(' ') }}; do
+      [ -e "$f" ] && left="$left $f"
+    done
+    for p in {{ cloison_flua_packages | join(' ') }}; do
+      pkg info -e "$p" && left="$left paquet:$p"
+    done
+    sysrc -f /etc/rc.conf -aN | grep -q '^nuageinit_' && left="$left rc.conf:nuageinit_*"
+    if [ -n "$left" ]; then echo "FLUA OU NUAGEINIT ENCORE PRÉSENTS :$left"; exit 1; fi
+    [ "$changed" = 1 ] && echo "flua, nuageinit et l'installateur retirés" || echo "ni flua ni nuageinit dans l'image"
+  register: cloison_flua_removal
+  changed_when: "'retirés' in cloison_flua_removal.stdout"
+
 - name: Contrôler l'absence d'interpréteur (bloquant)
   ansible.builtin.raw: |
     re='^({{ cloison_forbidden_interpreters | join('|') }})'
@@ -36,7 +74,7 @@
       done
     )
     if [ -n "$found" ]; then echo "INTERPRÉTEURS PRÉSENTS :"; echo "$found"; exit 1; fi
-    for t in $tolerated; do [ -e "$t" ] && echo "toléré (B7) : $t"; done
+    for t in $tolerated; do [ -e "$t" ] && echo "toléré : $t"; done
     echo "aucun interpréteur interdit"
   register: cloison_interp_check
   changed_when: false

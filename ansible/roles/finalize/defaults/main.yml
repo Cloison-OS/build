@@ -1,8 +1,28 @@
 ---
 # Contrôle bloquant « aucun interpréteur » (ADR-0012, ADR-0025).
 cloison_forbidden_interpreters: [python, perl, ruby, node, tcl, tclsh, lua, php]
-# Toléré tant que la question B7 est ouverte : interpréteur Lua de la base, utilisé par nuageinit.
-cloison_tolerated_interpreters: [/usr/libexec/flua]
+# Aucune tolérance (B7, 2026-12-20) : flua est retiré de l'image avec nuageinit et l'installateur.
+cloison_tolerated_interpreters: []
+# Interpréteur Lua de la base et paquets qui en dépendent (B7, build#13) : nuageinit, remplacé
+# par cloison-init (rôle init), et l'installateur bsdinstall, sans objet sur une appliance.
+# Les variantes -dbg, -dev et -man sont retirées avec eux.
+cloison_flua_packages: [FreeBSD-nuageinit, FreeBSD-bsdinstall, FreeBSD-flua]
+# Ce que ces paquets laissent derrière eux. Le cache de nuageinit garde user-data, donc les
+# clés du banc ; pkg laisse le répertoire vide de l'installateur.
+cloison_nuageinit_leftovers:
+  - /var/cache/nuageinit
+  - /var/log/nuageinit.log
+  - /usr/share/flua
+  - /usr/libexec/bsdinstall
+# Fichiers dont la présence prouverait que le retrait est incomplet (contrôle bloquant).
+cloison_flua_forbidden_paths:
+  - /usr/libexec/flua
+  - /usr/libexec/nuageinit
+  - /usr/sbin/bsdinstall
+  - /usr/libexec/bsdinstall
+  - /etc/rc.d/nuageinit
+  - /etc/rc.d/nuageinit_post_net
+  - /etc/rc.d/nuageinit_user_data_script
 
 # Aucun SSH dans l'image (ADR-0029) : paquet FreeBSD-ssh, clés et configuration retirés en fin de chaîne.
 # Le banc le garde (inventaire lab) pour rejouer la personnalisation par Ansible.
