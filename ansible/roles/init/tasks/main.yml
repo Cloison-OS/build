@@ -1,0 +1,87 @@
+---
+- name: Binaire compilé présent (playbooks/helpers.yml)
+  ansible.builtin.stat:
+    path: "{{ cloison_artifacts_dir }}/cloison-init"
+  delegate_to: localhost
+  become: false
+  register: init_artifact
+  failed_when: not init_artifact.stat.exists
+
+# cloison-init n'accepte bootcmd, runcmd et write_files qu'en Flex (ADR-0010). Sans ce fichier,
+# il se tient pour Locked.
+- name: Contrôle - fichier de flavor posé (rôle rebranding)
+  ansible.builtin.command: cat {{ cloison_flavor_file }}
+  register: init_flavor
+  changed_when: false
+  failed_when: init_flavor.stdout | trim != cloison_flavor
+
+# 0555 et non 0500 : cloison-init se relance lui-même sous nobody pour analyser le datasource
+# hors de root (mode capacité). Hors de ce cas, il refuse de tourner sans être root.
+- name: Binaire cloison-init
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-init"
+    dest: /usr/local/sbin/cloison-init
+    owner: root
+    group: wheel
+    mode: "0555"
+
+- name: Répertoire d'état (root, 0700)
+  ansible.builtin.file:
+    path: "{{ cloison_init_state_dir }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0700"
+
+- name: Scripts rc
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/etc/rc.d/{{ item }}"
+    owner: root
+    group: wheel
+    mode: "0555"
+    validate: /bin/sh -n %s
+  loop: [cloison_init, cloison_init_final]
+
+- name: Crochet de dhclient (contrôle des baux de l'interface d'administration)
+  ansible.builtin.template:
+    src: dhclient-enter-hooks.j2
+    dest: /etc/dhclient-enter-hooks
+    owner: root
+    group: wheel
+    mode: "0444"
+    validate: /bin/sh -n %s
+
+- name: Activer cloison-init
+  community.general.sysrc:
+    name: cloison_init_enable
+    value: "YES"
+
+# Le réseau de l'hôte est écrit par cloison-init dans /etc/rc.conf.d. Le repli de l'image
+# FreeBSD (DHCP sur toute interface) est retiré : une interface que cloison-init ne configure
+# pas reste inactive.
+- name: Retirer la configuration réseau par défaut de l'image FreeBSD
+  community.general.sysrc:
+    name: ifconfig_DEFAULT
+    state: absent
+
+- name: Contrôle - le binaire répond
+  ansible.builtin.command: /usr/local/sbin/cloison-init version
+  register: init_version
+  changed_when: false
+  failed_when: "'cloison-init' not in init_version.stdout"
+
+- name: Contrôle - ordre de démarrage (étape locale avant le réseau, étape finale après syslogd)
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    # rcorder sort en erreur dès qu'il signale une dépendance sans fournisseur : seul l'ordre compte.
+    order=$(rcorder /etc/rc.d/* /usr/local/etc/rc.d/* 2>/dev/null || true)
+    rank() { echo "$order" | grep -n -x "$1" | cut -d: -f1; }
+    [ "$(rank /usr/local/etc/rc.d/cloison_init)" -lt "$(rank /etc/rc.d/hostname)" ]
+    [ "$(rank /usr/local/etc/rc.d/cloison_init)" -lt "$(rank /etc/rc.d/netif)" ]
+    [ "$(rank /usr/local/etc/rc.d/cloison_init)" -gt "$(rank /etc/rc.d/FILESYSTEMS)" ]
+    [ "$(rank /usr/local/etc/rc.d/cloison_init_final)" -gt "$(rank /etc/rc.d/syslogd)" ]
+    [ "$(rank /usr/local/etc/rc.d/cloison_init_final)" -gt "$(rank /etc/rc.d/NETWORKING)" ]
+  args:
+    executable: /bin/sh
+  changed_when: false

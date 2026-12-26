@@ -92,13 +92,29 @@
   changed_when: false
   failed_when: api_pam_check.stdout | trim != '2'
 
-- name: Répertoire du certificat et de la clé TLS
+- name: Répertoire d'état de l'API (cache scellé, mini-PKI, racine publique)
   ansible.builtin.file:
     path: "{{ cloison_api_db_dir }}"
     state: directory
     owner: "{{ cloison_api_user }}"
     group: "{{ cloison_api_user }}"
     mode: "0700"
+
+# Avant la mini-PKI, l'API gardait un certificat provisoire et sa clé en clair.
+- name: Retirer le certificat provisoire et sa clé en clair
+  ansible.builtin.file:
+    path: "{{ cloison_api_db_dir }}/{{ item }}"
+    state: absent
+  loop: [api.crt, api.key]
+  notify: Redémarrer cloison_apid
+
+# cloison-apid lit la flavor dans ce fichier et se tient pour Locked s'il manque : il refuse
+# alors la clé locale du cache scellé, donc de démarrer. Le rôle rebranding le pose en premier.
+- name: Contrôle - fichier de flavor posé avant le démarrage de l'API (rôle rebranding)
+  ansible.builtin.command: cat {{ cloison_flavor_file }}
+  register: api_flavor
+  changed_when: false
+  failed_when: api_flavor.stdout | trim != cloison_flavor
 
 - name: Scripts rc
   ansible.builtin.template:
@@ -107,6 +123,7 @@
     owner: root
     group: wheel
     mode: "0555"
+    validate: /bin/sh -n %s
   loop: [cloison_authd, cloison_apid, cloison_relayd]
   notify: "Redémarrer {{ item }}"
 
@@ -141,3 +158,21 @@
     port: "{{ cloison_relay_port }}"
     host: "{{ ansible_facts[cloison_mgmt_interface]['ipv4'][0]['address'] }}"
     timeout: 30
+
+# Par le relais, comme un client : la chaîne est vérifiée depuis la racine de l'appliance, et
+# le nom sur l'adresse d'administration (la CLI n'a pas à donner un autre nom de serveur).
+- name: Contrôle - certificat de l'API vérifié sur l'adresse d'administration
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    openssl s_client -connect {{ api_mgmt_address }}:{{ cloison_relay_port }} \
+      -CAfile {{ cloison_api_db_dir }}/root.crt -verify_return_error -verify_ip {{ api_mgmt_address }} \
+      </dev/null 2>&1 | grep -q 'Verify return code: 0 (ok)'
+  args:
+    executable: /bin/sh
+  vars:
+    api_mgmt_address: "{{ ansible_facts[cloison_mgmt_interface]['ipv4'][0]['address'] }}"
+  register: api_cert_check
+  changed_when: false
+  retries: 5
+  delay: 3
+  until: api_cert_check.rc == 0

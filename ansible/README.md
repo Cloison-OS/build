@@ -3,8 +3,8 @@
 Application à une VM FreeBSD (banc QEMU local, ADR-0025) :
 
 1. `python_bootstrap` : installe Python temporairement (module `raw`).
-2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `dns` et `ntp` (DNS et heure, voir ci-dessous), puis `totp`, puis `api` (API v0 minimale, voir ci-dessous).
-3. `finalize` : retire Python, nettoie, **contrôle bloquant** de l'absence d'interpréteur (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
+2. Rôles de personnalisation : `rebranding` (chargeur, os-release, motd, bannières console et SSH), puis `hardening` (BP-028 adapté à FreeBSD, matrice dans [roles/hardening/README.md](roles/hardening/README.md)), puis `dns` et `ntp` (DNS et heure, voir ci-dessous), puis `totp`, puis `api` (API v0 minimale, voir ci-dessous), puis `init` (cloison-init, voir ci-dessous).
+3. `finalize` : retire Python, puis `flua`, nuageinit et l'installateur (B7, voir ci-dessous), remet cloison-init à l'état initial, arrête l'API et efface l'autorité créée pendant la préparation (généralisation de la mini-PKI, voir ci-dessous), nettoie, **contrôle bloquant** de l'absence d'interpréteur, sans aucune tolérance (module `raw`, sans Python), puis **retire SSH** de l'image : paquet `FreeBSD-ssh` (serveur et client), clés d'hôte, configuration, `authorized_keys`, variables `sshd_*` ; contrôle bloquant de son absence (ADR-0029). Le banc garde sshd (`cloison_image_keep_sshd: true` dans `inventories/lab`).
 
 ```sh
 ansible-galaxy collection install -r requirements.yml -p collections
@@ -17,7 +17,7 @@ Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, ut
 
 L'appliance n'a pas de compilateur. Le playbook `helpers.yml` compile et teste sur la VM `build0` du banc :
 - les helpers C du dépôt `helpers` (`pam_cloison_totp`, `cloison-totp`, `cloison-authd`) ;
-- les démons Go `cloison-apid` et `cloison-relayd` du dépôt `cloisonos` : dernier commit (`git archive`), chaîne `go127` installée sur le builder, `go vet` et tests, binaire statique. Le playbook échoue si le module FIPS 140-3 n'est pas inscrit dans les binaires.
+- les binaires Go `cloison-apid`, `cloison-relayd` et `cloison-init` du dépôt `cloisonos` : dernier commit (`git archive`), chaîne `go127` installée sur le builder, `go vet` et tests, binaire statique. Les dépendances sont celles du répertoire `vendor/` du dépôt (`-mod=vendor`, `GOPROXY=off`) : le builder ne télécharge rien. Le playbook échoue si le module FIPS 140-3 n'est pas inscrit dans les binaires ; le contrôle vaut aussi pour `cloison-init`, qui ne chiffre rien mais appartient au même module Go.
 
 Les binaires sont rapatriés dans `artifacts/` (non versionné), puis copiés par les rôles.
 
@@ -38,11 +38,55 @@ L'image n'a pas de SSH (ADR-0029) : le rôle `ssh_totp` (dépend de `totp`) ne s
 ## API v0 minimale (rôle `api`, cloisonos#19)
 
 - **`cloison-authd`** (root) : vérifie phrase de passe et second facteur par la pile PAM `cloison-api` (`pam_unix` puis `pam_cloison_totp`). Socket `/var/run/cloison/authd.sock`, `0660`, réservé à l'utilisateur de l'API.
-- **`cloison-apid`** : sous l'utilisateur `cloisonapi` (uid 600, sans shell), par `daemon -u`. Il refuse de tourner en root et refuse de démarrer sans module FIPS 140-3. Socket `/var/run/cloison/api/api.sock`, dans son propre répertoire, seul monté dans `mgmt` à terme. Certificat provisoire et clé dans `/var/db/cloison-api` (`0700`), générés au premier démarrage ; l'empreinte est dans `/var/log/messages`.
+- **`cloison-apid`** : sous l'utilisateur `cloisonapi` (uid 600, sans shell), par `daemon -u`. Il refuse de tourner en root et refuse de démarrer sans module FIPS 140-3. Socket `/var/run/cloison/api/api.sock`, dans son propre répertoire, seul monté dans `mgmt` à terme. Flavor lue dans `/etc/cloison/flavor` (`-flavor`) : sans ce fichier, l'API se tient pour Locked et refuse de démarrer.
+- **Certificat de l'API** : émis par la mini-PKI de l'appliance (cloisonos#43). Le répertoire d'état `/var/db/cloison-api` (`-data`, `0700`, à `cloisonapi`) porte le cache scellé (autorité, certificat de l'API), la clé locale du cache (Flex seulement) et la racine publique `root.crt`, tous créés au premier démarrage. **L'empreinte affichée dans `/var/log/messages` est celle de la racine de l'appliance**, que la CLI épingle. Le rôle retire le certificat provisoire d'avant la mini-PKI et sa clé en clair (`api.crt`, `api.key`).
+- **Noms du certificat** (`-hosts`) : le nom d'hôte et les adresses de l'interface d'administration (`cloison_mgmt_interface`, hors lien local), relevés par le script rc à chaque démarrage, plus `cloison_api_cert_hosts`. La CLI vérifie ainsi le certificat sur l'adresse d'administration, sans autre nom de serveur. Si l'adresse change, l'API réémet son certificat au redémarrage suivant. Le rôle contrôle que le certificat se vérifie sur cette adresse, depuis la racine, à travers le relais.
 - **Groupe `cloison-admin`** (gid 601) : seuls ses membres sont admis à l'API. Le compte initial n'en est jamais membre (ADR-0018).
 - **Scripts rc** : `cloison_authd`, puis `cloison_apid`, puis `cloison_relayd`, supervisés par `daemon(8)` et redémarrés en cas d'arrêt. Ils recréent leurs répertoires de `/var/run` à chaque démarrage. Journal d'audit dans `/var/log/auth.log`.
 - **`cloison-relayd`** (relais L4, cloisonos#20) : TCP 443 de l'interface d'administration (`cloison_mgmt_interface`, `vtnet1` sur le banc), seulement sur ses adresses des plages compilées (ADR-0032). Il démarre en root pour ouvrir le port, puis passe sous `cloisonrelay` (uid 602). Il transmet vers le socket de l'API, précédé d'un en-tête PROXY v2, sans déchiffrer. Le socket de l'API appartient au groupe `cloisonrelay` : seul le relais peut s'y connecter. `cloisonapi` est membre de ce groupe pour pouvoir y rattacher son socket. L'inverse, mettre le relais dans le groupe `cloisonapi`, lui ouvrirait aussi le socket de `cloison-authd`.
-- Sur le banc : `curl -k https://127.0.0.1:8443/v0/status` depuis le poste. QEMU redirige vers le 443 de flex0, et l'API voit l'origine 10.0.3.2.
+- Sur le banc : `curl -k https://127.0.0.1:8443/v0/status` depuis le poste, après un redémarrage de la VM (`finalize` arrête l'API). QEMU redirige vers le 443 de flex0, et l'API voit l'origine 10.0.3.2. L'inventaire du banc ajoute `127.0.0.1` aux noms du certificat (`cloison_api_cert_hosts`), puisque le poste joint l'API par cette redirection ; avec la racine (`/var/db/cloison-api/root.crt`, à copier depuis la VM), `curl --cacert root.crt https://127.0.0.1:8443/v0/status` vérifie alors la chaîne et le nom.
+
+## Généralisation de la mini-PKI (rôle `finalize`)
+
+L'autorité de l'appliance est propre à chaque instance : `cloison-apid` la crée à son premier démarrage (racine, intermédiaires, certificat de l'API, clé locale du cache scellé). Celle que la préparation crée ne doit pas partir dans l'image, sinon toutes les instances auraient la même racine et la même clé.
+
+- **Ordre**, dans une passe de `flex.yml` :
+  1. le rôle `api` démarre `cloison-apid`, qui crée une autorité, et la contrôle (certificat vérifié sur l'adresse d'administration) ;
+  2. `finalize`, dernier rôle, **arrête l'API**, puis efface le contenu de ses répertoires d'état (`cloison_api_state_dirs` : `/var/db/cloison-api`, et `/var/db/cloison/api`, défaut du binaire) : cache scellé (`seal/`), clé locale de la KEK (`seal-local/kek`), racine publique (`root.crt`). Les répertoires restent, avec leurs droits ;
+  3. rien ne relance l'API ensuite : l'effacement a donc lieu après son dernier démarrage de la préparation ;
+  4. **contrôle bloquant**, en fin de rôle : `cloison-apid` ne tourne pas, ses répertoires d'état sont vides, et aucun fichier d'autorité (`cloison_pki_state_names`) ne subsiste sous `cloison_pki_search_dirs`.
+- **Au premier démarrage de l'instance**, l'API crée une nouvelle autorité. L'empreinte de sa racine est dans `/var/log/messages` ; c'est elle que la CLI épingle.
+- **Sur le banc** : après une passe de `flex.yml`, l'API de la VM est arrêtée jusqu'au redémarrage suivant, et chaque passe suivie d'un redémarrage donne une nouvelle racine. Une racine épinglée ou copiée (`root.crt`) est alors à reprendre.
+- `cloison-apid` n'écrit ni clé ni état ailleurs que dans son répertoire d'état (`-data`) : `-local-kek` et `-root-cert`, qui les déplaceraient, ne sont pas passés par le script rc.
+
+## Initialisation de l'instance (rôle `init`, cloisonos#8)
+
+`cloison-init` remplace nuageinit : agent Go, sans interpréteur (ADR-0014). Le détail du comportement est dans le README du dépôt `cloisonos`.
+
+- **Démarrage initial seulement** : cloison-init n'intervient qu'au premier démarrage de l'appliance. Une fois l'initialisation faite (`/var/db/cloison-init/state.json`), il ne rejoue rien, même si le seed change : un autre `instance-id` donne une alerte (`instance.ignored`) et rien n'est appliqué. Le seul rejeu est la réinitialisation demandée depuis la console (retour usine, disques effacés).
+- **Binaire** : `/usr/local/sbin/cloison-init`, en `0555`. Il se relance lui-même sous `nobody`, en mode capacité, pour analyser le datasource hors de root ; hors de ce cas, il refuse de tourner sans être root.
+- **Scripts rc** (`cloison_init_enable=YES`) :
+  - `cloison_init` : étape locale, après `FILESYSTEMS` et `devmatch`, **avant `hostname` et `netif`**. Elle lit le datasource sans réseau (NoCloud `cidata` ou ConfigDrive `config-2`), rattache les interfaces aux Enclaves, puis écrit `/etc/rc.conf.d/network`, `routing` et `hostname`, que les scripts suivants lisent.
+  - `cloison_init_final` : étape finale, après `LOGIN` et `syslogd`. Elle rejoue le journal d'audit vers syslog (`/var/log/auth.log`), exécute `runcmd` et présente à l'API la déclaration `cloison:` en attente.
+  - Un refus n'arrête pas le démarrage : ce qui est refusé n'est pas configuré, et la console reste le recours.
+- **Flavor** : une seule source, `/etc/cloison/flavor` (`0444`, root), une ligne, `Flex` ou `Locked`, d'après `cloison_flavor`. **Le rôle `rebranding` le pose, en premier** : `cloison-apid` (rôle `api`) et cloison-init le lisent tous deux, et les rôles `api` et `init` contrôlent sa présence avant de démarrer quoi que ce soit. Fichier absent, mal formé ou modifiable par un autre que root : Locked. cloison-init n'accepte `bootcmd`, `runcmd` et `write_files` qu'en Flex.
+- **Réseau** : `ifconfig_DEFAULT` (DHCP sur toute interface, hérité de l'image FreeBSD) est retiré de `rc.conf`. Seul cloison-init configure le réseau de l'hôte ; une interface qu'il ne rattache à aucune Enclave reste inactive. Sans datasource ni configuration réseau : rang 0 → `edge`, rang 1 → `mgmt`, DHCP IPv4 sur les deux.
+- **Baux DHCP** : `/etc/dhclient-enter-hooks` appelle `cloison-init lease-check`. Sur l'interface d'administration (`mgmt`), un bail hors des plages privées est refusé et l'adresse n'est pas configurée (ADR-0025 § 2, B13).
+- **État** : `/var/db/cloison-init` (`0700`, root). `interfaces.json` donne l'attribution des interfaces aux Enclaves et la route par défaut de chaque Enclave, que le jalon Enclaves lira ; la console pourra le réécrire pour réattribuer les interfaces. `cloison-pending.json` garde la déclaration `cloison:` validée, en attente de l'API.
+- **Contrôles du rôle** : le fichier de flavor est posé, le binaire répond, l'ordre de démarrage est le bon (`rcorder`).
+- **Étape intermédiaire** : `cloison_mgmt_interface` (rôle `api`) reste fixé dans l'inventaire ; il se lira dans `interfaces.json` avec les Enclaves.
+
+**L'image part sans état** : `finalize` efface ce que cloison-init a écrit pendant la préparation (fichiers de `/var/db/cloison-init`, `/etc/rc.conf.d/network`, `routing` et `hostname`). L'image s'initialise ainsi à son premier démarrage, avec le datasource de l'instance, et non avec celui du banc. Le réseau en place n'est pas coupé ; il est récrit au démarrage suivant.
+
+Sur le banc, le seed NoCloud de la VM (`lab/vms/<vm>/seed/`) sert d'abord à nuageinit, sur l'image FreeBSD officielle, puis à cloison-init au premier redémarrage après `finalize`. cloison-init refuse alors `users` et `ssh_pwauth` du seed, ce qui est attendu : le compte du banc existe déjà. Pour essayer un autre seed sur une VM déjà initialisée, il faut d'abord la remettre à l'état initial, ce que fait `finalize` à chaque passe de `flex.yml` ; à la main, pour cloison-init seul : `doas rm /var/db/cloison-init/state.json`, puis `bin/lab seed <vm>` et un redémarrage.
+
+## Retrait de flua, de nuageinit et de l'installateur (rôle `finalize`, B7)
+
+- nuageinit et l'interpréteur Lua de la base (`flua`) ne servent qu'à la préparation, sur l'image FreeBSD officielle. `finalize` retire les paquets `FreeBSD-nuageinit`, `FreeBSD-bsdinstall` et `FreeBSD-flua` (`cloison_flua_packages`), les variables `nuageinit_*` de `rc.conf`, puis le cache et le journal de nuageinit, qui gardent `user-data`.
+- Le retrait est refusé si `cloison-init` n'est pas installé : l'image ne traiterait plus cloud-init.
+- **Contrôle bloquant** : aucun des fichiers de `cloison_flua_forbidden_paths` ne subsiste, aucun des paquets n'est installé. `cloison_tolerated_interpreters` est vide : le contrôle « aucun interpréteur » ne tolère plus rien.
+- Le Lua du chargeur de démarrage (`/boot/lua`), exécuté avant le noyau, est hors règle (ADR-0012).
+- **Rejouer la personnalisation sur un banc déjà finalisé** : `rebranding` valide les fichiers Lua du chargeur avec `flua`. Quand `flua` n'est plus là, ils sont posés sans cette validation, et le rôle le signale.
 
 ## DNS de la plateforme (rôle `dns`, ADR-0031)
 

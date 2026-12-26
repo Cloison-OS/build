@@ -21,6 +21,91 @@
   changed_when: >-
     (cloison_sshd_rc.stdout | regex_search('enable: (\\S+) -> (\\S+)', '\\1', '\\2') | unique | length) == 2
 
+# B7 (build#13) : nuageinit ne sert qu'à la préparation, sur l'image FreeBSD officielle.
+# L'image finale s'initialise par cloison-init (rôle init), sans interpréteur. Sans lui,
+# le retrait est refusé : l'image ne traiterait plus cloud-init du tout.
+- name: Retirer flua, nuageinit et l'installateur (B7)
+  ansible.builtin.raw: |
+    set -e
+    if [ ! -x /usr/local/sbin/cloison-init ] || [ ! -x /usr/local/etc/rc.d/cloison_init ]; then
+      echo "CLOISON-INIT ABSENT : nuageinit n'est pas retiré (rôle init requis)"; exit 1
+    fi
+    changed=0
+    # Le motif porte sur « nom-version » : il prend le paquet et ses variantes (-dbg, -dev, -man).
+    pkgs=$(pkg query -g '%n' {% for p in cloison_flua_packages %}'{{ p }}-*' {% endfor %}| sort -u)
+    if [ -n "$pkgs" ]; then
+      env ASSUME_ALWAYS_YES=yes pkg delete -y $pkgs >/dev/null
+      echo "paquets retirés :" $pkgs
+      changed=1
+    fi
+    for v in $(sysrc -f /etc/rc.conf -aN | grep -E '^nuageinit_' || true); do
+      sysrc -f /etc/rc.conf -x "$v" >/dev/null; changed=1
+    done
+    for f in {{ cloison_nuageinit_leftovers | join(' ') }}; do
+      [ -e "$f" ] || continue
+      rm -rf "$f"
+      changed=1
+    done
+    left=""
+    for f in {{ cloison_flua_forbidden_paths | join(' ') }}; do
+      [ -e "$f" ] && left="$left $f"
+    done
+    for p in {{ cloison_flua_packages | join(' ') }}; do
+      pkg info -e "$p" && left="$left paquet:$p"
+    done
+    sysrc -f /etc/rc.conf -aN | grep -q '^nuageinit_' && left="$left rc.conf:nuageinit_*"
+    if [ -n "$left" ]; then echo "FLUA OU NUAGEINIT ENCORE PRÉSENTS :$left"; exit 1; fi
+    [ "$changed" = 1 ] && echo "flua, nuageinit et l'installateur retirés" || echo "ni flua ni nuageinit dans l'image"
+  register: cloison_flua_removal
+  changed_when: "'retirés' in cloison_flua_removal.stdout"
+
+# cloison-init ne rejoue rien sur une appliance déjà initialisée : sans cette remise à zéro,
+# l'image garderait l'initialisation du banc (nom d'hôte, réseau, instance) et ne lirait jamais
+# le datasource de l'instance. Le réseau en place n'est pas touché ; il est récrit au démarrage.
+- name: Remettre cloison-init à l'état initial (l'image s'initialise à son premier démarrage)
+  ansible.builtin.raw: |
+    set -e
+    changed=0
+    state="{% for f in cloison_init_state_files %}{{ cloison_init_state_dir }}/{{ f }} {% endfor %}"
+    for f in $state {{ cloison_init_rc_files | join(' ') }}; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      rm -f "$f"
+      changed=1
+    done
+    if [ -e {{ cloison_init_state_dir }}/state.json ]; then echo "ÉTAT DE CLOISON-INIT ENCORE PRÉSENT"; exit 1; fi
+    [ "$changed" = 1 ] && echo "cloison-init remis à l'état initial" || echo "cloison-init déjà à l'état initial"
+  register: cloison_init_reset
+  changed_when: "'remis' in cloison_init_reset.stdout"
+
+# Généralisation de la mini-PKI (ADR-0026). L'API est arrêtée d'abord : en marche, elle garde
+# l'autorité en mémoire et récrirait son état. Rien ne la relance ensuite dans ce playbook
+# (finalize est le dernier rôle) : elle redémarre au démarrage suivant, et crée alors une
+# autorité propre à l'instance.
+- name: Arrêter l'API et effacer l'autorité créée pendant la préparation
+  ansible.builtin.raw: |
+    set -e
+    changed=0
+    if [ -x /usr/local/etc/rc.d/cloison_apid ] && service cloison_apid status >/dev/null 2>&1; then
+      service cloison_apid stop >/dev/null
+      changed=1
+    fi
+    n=0
+    while pgrep -x cloison-apid >/dev/null; do
+      n=$((n + 1))
+      if [ "$n" -gt 20 ]; then echo "CLOISON-APID TOURNE ENCORE"; exit 1; fi
+      sleep 1
+    done
+    for d in {{ cloison_api_state_dirs | join(' ') }}; do
+      [ -d "$d" ] || continue
+      if [ -n "$(find "$d" -mindepth 1 -print -quit)" ]; then
+        find "$d" -mindepth 1 -delete
+        changed=1
+      fi
+    done
+    [ "$changed" = 1 ] && echo "API arrêtée, autorité de la préparation effacée" || echo "aucune autorité dans l'image"
+  register: cloison_pki_reset
+  changed_when: "'effacée' in cloison_pki_reset.stdout"
+
 - name: Contrôler l'absence d'interpréteur (bloquant)
   ansible.builtin.raw: |
     re='^({{ cloison_forbidden_interpreters | join('|') }})'
@@ -36,7 +121,7 @@
       done
     )
     if [ -n "$found" ]; then echo "INTERPRÉTEURS PRÉSENTS :"; echo "$found"; exit 1; fi
-    for t in $tolerated; do [ -e "$t" ] && echo "toléré (B7) : $t"; done
+    for t in $tolerated; do [ -e "$t" ] && echo "toléré : $t"; done
     echo "aucun interpréteur interdit"
   register: cloison_interp_check
   changed_when: false
@@ -44,6 +129,22 @@
 - name: Résultat du contrôle
   ansible.builtin.debug:
     msg: "{{ cloison_interp_check.stdout_lines }}"
+
+# Après le dernier démarrage de l'API pendant la préparation, et juste avant le retrait de SSH.
+- name: Contrôler l'absence de clé et de racine de l'autorité (bloquant)
+  ansible.builtin.raw: |
+    left=""
+    pgrep -x cloison-apid >/dev/null && left="$left processus:cloison-apid"
+    for d in {{ cloison_api_state_dirs | join(' ') }}; do
+      [ -d "$d" ] && [ -n "$(find "$d" -mindepth 1 -print -quit)" ] && left="$left $d"
+    done
+    found=$(find {{ cloison_pki_search_dirs | join(' ') }} -xdev \
+      \( {% for n in cloison_pki_state_names %}-name '{{ n }}'{% if not loop.last %} -o {% endif %}{% endfor %} \) -print 2>/dev/null)
+    [ -n "$found" ] && left="$left $(echo $found)"
+    if [ -n "$left" ]; then echo "ÉTAT DE L'AUTORITÉ ENCORE PRÉSENT :$left"; exit 1; fi
+    echo "aucune clé ni racine de l'autorité dans l'image"
+  register: cloison_pki_check
+  changed_when: false
 
 # En dernier : la session Ansible en cours (connexion multiplexée) survit au retrait,
 # le démon encore en mémoire disparaît à l'arrêt de la VM avant la capture de l'image.

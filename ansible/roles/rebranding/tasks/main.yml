@@ -1,5 +1,17 @@
 ---
 # --- Chargeur de démarrage -------------------------------------------------------
+# flua (Lua de la base) valide les fichiers Lua du chargeur. Il est retiré de l'image par
+# finalize (B7) : sur un banc déjà finalisé, la personnalisation se rejoue sans cette validation.
+- name: Interpréteur Lua de la base disponible pour la validation
+  ansible.builtin.stat:
+    path: /usr/libexec/flua
+  register: rebranding_flua
+
+- name: Validation Lua indisponible (flua déjà retiré)
+  ansible.builtin.debug:
+    msg: "flua absent : les fichiers Lua du chargeur ne sont pas validés avant d'être posés"
+  when: not rebranding_flua.stat.exists
+
 - name: Marque du chargeur
   ansible.builtin.template:
     src: gfx-cloisonos.lua.j2
@@ -7,7 +19,7 @@
     owner: root
     group: wheel
     mode: "0444"
-    validate: /usr/libexec/flua -e 'assert(loadfile("%s"))'
+    validate: "{{ rebranding_lua_validate if rebranding_flua.stat.exists else omit }}"
 
 - name: Activer la marque dans loader.conf
   ansible.builtin.lineinfile:
@@ -35,7 +47,7 @@
     owner: root
     group: wheel
     mode: "0444"
-    validate: /usr/libexec/flua -e 'assert(loadfile("%s"))'
+    validate: "{{ rebranding_lua_validate if rebranding_flua.stat.exists else omit }}"
 
 - name: Répertoire rc.conf.d
   ansible.builtin.file:
@@ -60,6 +72,32 @@
     path: /etc/rc.conf.d/rc_trace
     state: absent
   when: not cloison_bootsplash
+
+# --- Flavor ----------------------------------------------------------------------
+# Posé par le premier rôle : cloison-apid (rôle api) le lit à son démarrage, et refuse la
+# clé locale du cache scellé s'il se croit Locked.
+- name: Flavor connue
+  ansible.builtin.assert:
+    that: cloison_flavor in ['Flex', 'Locked']
+    fail_msg: "cloison_flavor doit valoir Flex ou Locked"
+    quiet: true
+
+- name: Répertoire de configuration de CloisonOS
+  ansible.builtin.file:
+    path: "{{ cloison_flavor_file | dirname }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+# Le fichier appartient à root et lui seul peut l'écrire, sinon la flavor lue est Locked.
+- name: Fichier de flavor
+  ansible.builtin.copy:
+    content: "{{ cloison_flavor }}\n"
+    dest: "{{ cloison_flavor_file }}"
+    owner: root
+    group: wheel
+    mode: "0444"
 
 # --- os-release ------------------------------------------------------------------
 - name: Script rc de génération d'os-release

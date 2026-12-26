@@ -2,7 +2,7 @@
 galaxy_info:
   role_name: finalize
   author: CloisonOS
-  description: Retire Python en fin de personnalisation et vérifie l'absence d'interpréteur, sans Python (module raw).
+  description: Retire Python, flua, nuageinit et l'installateur, puis vérifie l'absence d'interpréteur, sans Python (module raw).
   license: BSD-2-Clause
   min_ansible_version: "2.17"
   platforms:

@@ -1,0 +1,12 @@
+# Géré par Ansible (rôle init, cloisonos#8). Lu par dhclient-script avant toute configuration.
+#
+# Sur l'interface d'administration (Enclave mgmt), un bail hors des plages privées est
+# refusé : l'adresse n'est pas configurée et l'événement est journalisé (ADR-0025 § 2, B13).
+# cloison-init connaît l'attribution des interfaces ; s'il ne répond pas, le bail est refusé.
+case "$reason" in
+BOUND|RENEW|REBIND|REBOOT|TIMEOUT)
+	if ! /usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} lease-check "$interface" "$new_ip_address"; then
+		exit_status=1
+	fi
+	;;
+esac

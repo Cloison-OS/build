@@ -50,17 +50,21 @@
         label: "{{ item.1 }}"
 
 # Démons Go (dépôt cloisonos) : dernier commit seulement (git archive), version tirée de
-# git describe ; module FIPS 140-3 inscrit par go.mod (profil TLS, ADR-0009).
+# git describe ; module FIPS 140-3 inscrit par go.mod (profil TLS, ADR-0009). Le contrôle
+# vaut pour tous les binaires du module, cloison-init compris, bien qu'il ne chiffre rien.
 - name: Démons Go
   hosts: builder
   gather_facts: false
   vars:
     go_build_dir: "/home/{{ ansible_user }}/cloisonos"
     go_cmd: go127
-    go_daemons: [cloison-apid, cloison-relayd]
+    # cloison-init n'est pas un démon (agent lancé par rc), mais se compile de la même façon.
+    go_daemons: [cloison-apid, cloison-relayd, cloison-init]
+    # Dépendances vendorisées dans le dépôt (vendor/) : aucun téléchargement sur le builder.
     go_env:
       GOTOOLCHAIN: local
-      GOFLAGS: -mod=mod
+      GOFLAGS: -mod=vendor
+      GOPROXY: "off"
       GOCACHE: "/home/{{ ansible_user }}/.cache/go-build"
       GOPATH: "/home/{{ ansible_user }}/go"
   tasks:

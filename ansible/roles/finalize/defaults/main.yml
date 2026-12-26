@@ -1,8 +1,57 @@
 ---
 # Contrôle bloquant « aucun interpréteur » (ADR-0012, ADR-0025).
 cloison_forbidden_interpreters: [python, perl, ruby, node, tcl, tclsh, lua, php]
-# Toléré tant que la question B7 est ouverte : interpréteur Lua de la base, utilisé par nuageinit.
-cloison_tolerated_interpreters: [/usr/libexec/flua]
+# Aucune tolérance (B7, 2026-12-20) : flua est retiré de l'image avec nuageinit et l'installateur.
+cloison_tolerated_interpreters: []
+# Interpréteur Lua de la base et paquets qui en dépendent (B7, build#13) : nuageinit, remplacé
+# par cloison-init (rôle init), et l'installateur bsdinstall, sans objet sur une appliance.
+# Les variantes -dbg, -dev et -man sont retirées avec eux.
+cloison_flua_packages: [FreeBSD-nuageinit, FreeBSD-bsdinstall, FreeBSD-flua]
+# Ce que ces paquets laissent derrière eux. Le cache de nuageinit garde user-data, donc les
+# clés du banc ; pkg laisse le répertoire vide de l'installateur.
+cloison_nuageinit_leftovers:
+  - /var/cache/nuageinit
+  - /var/log/nuageinit.log
+  - /usr/share/flua
+  - /usr/libexec/bsdinstall
+# Fichiers dont la présence prouverait que le retrait est incomplet (contrôle bloquant).
+cloison_flua_forbidden_paths:
+  - /usr/libexec/flua
+  - /usr/libexec/nuageinit
+  - /usr/sbin/bsdinstall
+  - /usr/libexec/bsdinstall
+  - /etc/rc.d/nuageinit
+  - /etc/rc.d/nuageinit_post_net
+  - /etc/rc.d/nuageinit_user_data_script
+
+# cloison-init n'intervient qu'au démarrage initial de l'appliance. L'image doit donc partir sans
+# état : ce que cloison-init a écrit pendant la préparation (redémarrages du banc) est effacé, et
+# l'image s'initialise à son premier démarrage. Répertoire d'état, puis fichiers rc.conf.d.
+cloison_init_state_dir: /var/db/cloison-init
+cloison_init_state_files:
+  - state.json
+  - interfaces.json
+  - cloison-pending.json
+  - cloison-applied.json
+  - final.json
+  - audit.pending
+cloison_init_rc_files:
+  - /etc/rc.conf.d/network
+  - /etc/rc.conf.d/routing
+  - /etc/rc.conf.d/hostname
+
+# Généralisation de la mini-PKI : cloison-apid crée l'autorité de l'appliance à son premier
+# démarrage. Celle que la préparation a créée (rôle api) ne doit pas partir dans l'image, sinon
+# toutes les instances auraient la même racine et la même clé. Répertoires d'état de l'API
+# (-data ; le second est celui par défaut du binaire) : cache scellé (seal/), clé locale de la
+# KEK (seal-local/kek), racine publique (root.crt). Leur contenu est effacé, API arrêtée ; les
+# répertoires restent, avec leurs droits, pour que l'API y recrée son état.
+cloison_api_state_dirs:
+  - /var/db/cloison-api
+  - /var/db/cloison/api
+# Où chercher un état d'autorité oublié (contrôle bloquant), et sous quels noms.
+cloison_pki_search_dirs: [/var/db, /var/run, /etc, /usr/local/etc, /root, /home, /tmp, /var/tmp]
+cloison_pki_state_names: [keystore.json, seal, seal-local, kek, root.crt, api.key, api.crt]
 
 # Aucun SSH dans l'image (ADR-0029) : paquet FreeBSD-ssh, clés et configuration retirés en fin de chaîne.
 # Le banc le garde (inventaire lab) pour rejouer la personnalisation par Ansible.

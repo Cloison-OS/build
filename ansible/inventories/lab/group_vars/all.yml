@@ -20,6 +20,11 @@ cloison_hardening_ssh_population_members:
 # Le banc garde sshd (activé) pour rejouer la personnalisation ; l'image finale n'a aucun SSH (ADR-0029).
 cloison_image_keep_sshd: true
 
+# Banc : le poste joint l'API par la redirection de QEMU (127.0.0.1:8443 vers le 443 de l'invité).
+# Cette adresse entre dans le certificat de l'API pour que la CLI le vérifie sans autre nom de
+# serveur. Propre au banc : une appliance réelle n'a que son adresse d'administration.
+cloison_api_cert_hosts: ["127.0.0.1"]
+
 # Sources des helpers C (dépôt helpers) et binaires compilés sur le builder.
 cloison_helpers_src: "{{ lookup('env', 'CLOISON_HELPERS') | default('~/cloisonos/github/helpers', true) }}"
 cloison_artifacts_dir: "{{ playbook_dir }}/../artifacts"
