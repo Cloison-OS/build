@@ -58,8 +58,9 @@
   vars:
     go_build_dir: "/home/{{ ansible_user }}/cloisonos"
     go_cmd: go127
-    # cloison-init n'est pas un démon (agent lancé par rc), mais se compile de la même façon.
-    go_daemons: [cloison-apid, cloison-relayd, cloison-init]
+    # cloison-init (agent lancé par rc) et cloison-console (lancé par init à la place de getty)
+    # ne sont pas des démons, mais se compilent de la même façon.
+    go_daemons: [cloison-apid, cloison-relayd, cloison-init, cloison-console]
     # Dépendances vendorisées dans le dépôt (vendor/) : aucun téléchargement sur le builder.
     go_env:
       GOTOOLCHAIN: local

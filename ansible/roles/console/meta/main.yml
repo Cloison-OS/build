@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  role_name: console
+  author: CloisonOS
+  description: Premier démarrage sur la console, compte initial et API fermée tant que non initialisée (cloisonos#17, B29).
+  license: BSD-2-Clause
+  min_ansible_version: "2.17"
+  platforms:
+    - name: FreeBSD
+      versions: ["all"]
+dependencies:
+  # cloison-totp (enrôlement TOTP et codes de secours) et pile PAM login de la console.
+  - role: totp

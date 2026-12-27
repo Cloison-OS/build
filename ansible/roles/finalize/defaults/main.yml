@@ -112,6 +112,13 @@ cloison_generalize_absent_paths:
   - /var/unbound/unbound_server.pem
   - /var/unbound/unbound_control.key
   - /var/unbound/unbound_control.pem
+  # Marqueur de l'appliance initialisée et verrou de la console (cloisonos#17) : l'instance
+  # démarre non initialisée, crée son compte initial sur la console, et l'API reste fermée d'ici là.
+  - /var/db/cloison-console/initialized
+  - /var/db/cloison-console/lock
+# Commentaire (GECOS) que pose le parcours au compte initial (cloisonos#17) : un tel compte ne
+# doit jamais partir dans l'image (contrôle bloquant).
+cloison_initial_account_comment: CloisonOS compte initial (console)
 # Motifs (glob du shell) : rien ne doit y correspondre.
 cloison_generalize_absent_globs:
   - /var/db/dhclient.leases.*
