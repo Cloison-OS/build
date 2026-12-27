@@ -77,7 +77,8 @@ echo "== Manifeste ($MANIFEST)"
 	[ -z "$INFO" ] || grep -v '^[[:space:]]*\(#\|$\)' "$INFO"
 	echo "base.fichier = $(basename "$BASE")"
 	echo "base.sha256 = $(sha256sum "$BASE" | cut -c1-64)"
-	echo "image.taille_virtuelle = $(qemu-img info --output=json "$OUT/$QCOW" | sed -n 's/^ *"virtual-size": \([0-9]*\),\{0,1\}$/\1/p' | head -n 1)"
+	# Taille du disque vu par la VM (première ligne : l'image, pas son fichier hôte).
+	echo "image.taille_virtuelle = $(qemu-img info "$OUT/$QCOW" | sed -n 's/^virtual size: .*(\([0-9]*\) bytes)$/\1/p' | head -n 1) octets"
 	for f in "$QCOW" "$VHD"; do
 		[ -f "$OUT/$f" ] && echo "fichier.$f = $(stat -c %s "$OUT/$f") octets"
 	done
