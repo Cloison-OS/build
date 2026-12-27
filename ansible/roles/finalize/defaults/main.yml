@@ -152,3 +152,21 @@ cloison_generalize_stopped_services:
 # déconnexion n'est écrite nulle part. Au premier démarrage, cloison_firstboot remet des fichiers
 # vides (root:wheel, 0644) avant utx.
 cloison_generalize_session_files: [/var/log/utx.log, /var/log/utx.lastlogin, /var/run/utx.active]
+
+# Disque de l'image (build#33, build#34) : la racine généralisée est recopiée, en toute fin de
+# construction, sur un disque neuf attaché par le banc (bin/build-image), seul exporté. Nouvelle
+# table GPT (GUID du disque et des partitions), nouveau pool (GUID du pool, du vdev et des jeux
+# de données), historique du pool limité à la recopie, aucune date de TRIM, aucun bloc libre
+# écrit : les fragments de fichiers effacés restent sur le disque de la construction.
+# Disque reconnu à son numéro de série (diskinfo -s), vide, de la taille du disque de la VM.
+cloison_image_disk_serial: cloison-image
+# Pendant la recopie, le pool de l'image porte ce nom temporaire (zpool create -t) : son nom
+# sur disque reste celui du pool racine, que le chargeur et fstab attendent.
+cloison_image_pool_tmpname: cloison-image
+cloison_image_snapshot: cloison-image
+# Nom d'hôte et hostid de la VM pendant la recopie : l'étiquette du pool et l'historique
+# (création du pool) les enregistrent ; aucun ne doit nommer la VM de construction.
+cloison_image_hostname: cloisonos
+# Cache des pools : il nomme la VM de construction et ses GUID. Retiré avant l'instantané.
+cloison_image_zpool_caches: [/etc/zfs/zpool.cache, /boot/zfs/zpool.cache]
+
