@@ -48,12 +48,10 @@
       echo "swap $s libéré, mis à zéro et rendu au disque ($mib Mio)"
     done
     pool=$(zfs list -H -o name / | cut -d/ -f1)
-    # ZIL (journal des écritures synchrones) : chaque jeu de données garde ses derniers blocs de
-    # journal, alloués, donc hors de portée de zpool initialize ; le démontage, pendant
-    # la mise hors tension, les libère avec leur ancien contenu (fragments de messages et
-    # auth.log constatés dans une image construite sans cette étape).
-    # Une écriture synchrone par jeu de données fait tourner ces blocs, puis quelques
-    # transactions (zpool sync) appliquent les libérations différées.
+    # ZIL (journal des écritures synchrones) : par précaution, une écriture synchrone par jeu de
+    # données, avant et après la mise à zéro, fait tourner ses blocs de journal, pour que ceux
+    # que le démontage libère pendant la mise hors tension soient pris dans un espace déjà mis
+    # à zéro. Quelques transactions (zpool sync) appliquent ensuite les libérations différées.
     zil_turn() {
       for m in $(zfs list -H -o mountpoint,mounted,readonly -t filesystem | awk '$2 == "yes" && $3 == "off" && $1 ~ "^/" { print $1 }'); do
         f=$(mktemp "$m/.cloison-zil.XXXXXX" 2>/dev/null) || continue
@@ -65,9 +63,25 @@
     zil_turn
     # Le TRIM seul ne suffit pas : QEMU ne libère que des clusters qcow2 entiers (64 Kio), et
     # zpool trim saute les plages de moins de 32 Kio (vfs.zfs.trim.extent_bytes_min). Un petit
-    # fichier effacé entre deux blocs occupés resterait lisible. zpool initialize écrit donc des
-    # zéros (vfs.zfs.initialize_value) sur tout espace libre du pool, son état est ensuite effacé
-    # (-u), puis le TRIM rend les clusters au fichier hôte.
+    # fichier effacé entre deux blocs occupés resterait lisible. Tout espace libre est donc mis
+    # à zéro, par un fichier de zéros écrit pour saturer le pool dans un jeu de données
+    # temporaire (compression coupée, sinon les zéros ne seraient pas écrits), puis détruit.
+    # zpool initialize seul laissait des plages libres intactes (journaux de la construction
+    # retrouvés dans une image, puis sur une VM jetable). zpool initialize (valeur 0) complète
+    # ensuite, pour la réserve du pool que le fichier ne peut pas occuper.
+    ds="$pool/cloison-zero"
+    zfs create -o compression=off -o recordsize=1M -o sync=disabled -o mountpoint=/var/tmp/.cloison-zero "$ds" ||
+      fail "jeu de données $ds"
+    dd if=/dev/zero of=/var/tmp/.cloison-zero/zero bs=1m status=none 2>/dev/null
+    sync
+    zpool sync "$pool"
+    echo "espace libre rempli de zéros : $(du -m /var/tmp/.cloison-zero/zero | cut -f1) Mio"
+    zfs destroy "$ds" || fail "destruction de $ds"
+    n=0
+    until [ "$(zpool get -H -o value freeing "$pool")" = 0 ]; do
+      n=$((n + 1)); [ "$n" -gt 120 ] && fail "libération de $ds inachevée"; sleep 1
+    done
+    for _ in 1 2 3 4; do zpool sync "$pool"; sleep 1; done
     iv=$(sysctl -n vfs.zfs.initialize_value) || fail "vfs.zfs.initialize_value"
     sysctl vfs.zfs.initialize_value=0 >/dev/null || fail "valeur de zpool initialize"
     zpool initialize -u "$pool" 2>/dev/null
@@ -75,15 +89,15 @@
     sysctl vfs.zfs.initialize_value="$iv" >/dev/null
     zpool status -i "$pool" | grep -q 'initialized, completed' || fail "zpool initialize $pool inachevé"
     echo "espace libre du pool $pool mis à zéro"
-    # Les nouveaux blocs de journal sont pris dans un espace mis à zéro ; les précédents,
-    # libérés, ne portent plus que la seule écriture de zil_turn.
-    zil_turn
     # Le fil de zpool initialize se termine après -w, et -u est refusé tant que ce fil existe. Un état
     # « initialized » restant ne porte que la date ; il est effacé dès que possible.
     n=0
     until zpool initialize -u "$pool" 2>/dev/null; do
       n=$((n + 1)); [ "$n" -gt 30 ] && { echo "état de zpool initialize conservé"; break; }; sleep 2
     done
+    # Les nouveaux blocs de journal sont pris dans un espace mis à zéro ; les précédents,
+    # libérés, ne portent plus que la seule écriture de zil_turn.
+    zil_turn
     min=$(sysctl -n vfs.zfs.trim.extent_bytes_min) || fail "vfs.zfs.trim.extent_bytes_min"
     sysctl vfs.zfs.trim.extent_bytes_min=512 >/dev/null || fail "seuil du TRIM"
     zpool trim -w "$pool" || fail "zpool trim $pool"
