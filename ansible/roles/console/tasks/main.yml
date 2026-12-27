@@ -60,6 +60,28 @@
     executable: /bin/sh
   changed_when: false
 
+# Création d'un compte d'administration depuis le menu (cloisonos#23) : seule élévation de la
+# console. La règle de la construction, s'il y en a une, est retirée par finalize.
+- name: Règle doas de l'entrée « Créer un compte d'administration »
+  ansible.builtin.lineinfile:
+    path: "{{ cloison_console_doas_conf }}"
+    line: "{{ cloison_console_doas_rule }}"
+    create: true
+    owner: root
+    group: wheel
+    mode: "0600"
+
+# Bloquant : syntaxe de doas.conf, et la règle présente une seule fois, telle quelle (cette
+# commande, cet argument, ce compte).
+- name: Contrôle - règle doas de la console
+  ansible.builtin.shell: |
+    set -eu
+    doas -C {{ cloison_console_doas_conf }}
+    [ "$(grep -cxF '{{ cloison_console_doas_rule }}' {{ cloison_console_doas_conf }})" = 1 ]
+  args:
+    executable: /bin/sh
+  changed_when: false
+
 # Le compte initial n'existe qu'après le parcours, sur l'instance : jamais créé par la
 # préparation ni par cloud-init (B29). Sur le banc, il peut exister (parcours joué) ; ailleurs,
 # sa présence sans marqueur est reprise par le parcours lui-même.
