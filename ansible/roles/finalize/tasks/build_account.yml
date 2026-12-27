@@ -47,9 +47,22 @@
       trim -f -q "$s" || fail "trim $s"
       echo "swap $s libéré, mis à zéro et rendu au disque ($mib Mio)"
     done
-    # Libérations différées de ZFS (quelques transactions) : forcées avant la mise à zéro.
     pool=$(zfs list -H -o name / | cut -d/ -f1)
-    for _ in 1 2 3 4; do zpool sync "$pool"; sleep 1; done
+    # ZIL (journal des écritures synchrones) : chaque jeu de données garde ses derniers blocs de
+    # journal, alloués, donc hors de portée de zpool initialize ; le démontage, pendant
+    # la mise hors tension, les libère avec leur ancien contenu (fragments de messages et
+    # auth.log constatés dans une image construite sans cette étape).
+    # Une écriture synchrone par jeu de données fait tourner ces blocs, puis quelques
+    # transactions (zpool sync) appliquent les libérations différées.
+    zil_turn() {
+      for m in $(zfs list -H -o mountpoint,mounted,readonly -t filesystem | awk '$2 == "yes" && $3 == "off" && $1 ~ "^/" { print $1 }'); do
+        f=$(mktemp "$m/.cloison-zil.XXXXXX" 2>/dev/null) || continue
+        echo . > "$f" && fsync "$f"
+        rm -f "$f"
+      done
+      for _ in 1 2 3 4; do zpool sync "$pool"; sleep 1; done
+    }
+    zil_turn
     # Le TRIM seul ne suffit pas : QEMU ne libère que des clusters qcow2 entiers (64 Kio), et
     # zpool trim saute les plages de moins de 32 Kio (vfs.zfs.trim.extent_bytes_min). Un petit
     # fichier effacé entre deux blocs occupés resterait lisible. zpool initialize écrit donc des
@@ -62,6 +75,9 @@
     sysctl vfs.zfs.initialize_value="$iv" >/dev/null
     zpool status -i "$pool" | grep -q 'initialized, completed' || fail "zpool initialize $pool inachevé"
     echo "espace libre du pool $pool mis à zéro"
+    # Les nouveaux blocs de journal sont pris dans un espace mis à zéro ; les précédents,
+    # libérés, ne portent plus que la seule écriture de zil_turn.
+    zil_turn
     # Le fil de zpool initialize se termine après -w, et -u est refusé tant que ce fil existe. Un état
     # « initialized » restant ne porte que la date ; il est effacé dès que possible.
     n=0
