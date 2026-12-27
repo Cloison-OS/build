@@ -13,6 +13,8 @@ ansible-playbook playbooks/flex.yml
 
 Inventaire par défaut : `inventories/lab` (VM `flex0`, SSH `127.0.0.1:2222`, utilisateur `cloison`, élévation `doas`).
 
+Construction de l'image exportée : `inventories/image` (lab#9, build#26), utilisé par `bin/build-image` du banc, jamais à la main sur `flex0`. VM neuve `img0`, port SSH lu dans `lab/vms/img0/ssh.port` (choisi par `bin/lab create`). Réglages du banc repris par un lien (`group_vars/all/banc.yml`), sauf `cloison_image_keep_sshd: false` (SSH retiré par `finalize`, la VM est ensuite arrêtée par ACPI), aucun nom propre au banc dans le certificat de l'API, et `cloison_version` lu dans `CLOISON_VERSION`. Voir « Image Flex de banc » dans le [README du dépôt](../README.md).
+
 ## Composants compilés (helpers C, démons Go)
 
 L'appliance n'a pas de compilateur. Le playbook `helpers.yml` compile et teste sur la VM `build0` du banc :
