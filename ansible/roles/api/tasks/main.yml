@@ -85,12 +85,20 @@
     group: wheel
     mode: "0644"
 
-- name: Contrôle - pile cloison-api complète
+# Ordre exact des modules auth : normalisation de la phrase, phrase (sans nouvelle invite),
+# second facteur ; aucun autre module auth.
+- name: Contrôle - pile cloison-api complète, dans l'ordre
   ansible.builtin.command: >-
-    grep -Ec '^auth[[:space:]]+required[[:space:]]+(pam_unix|/usr/local/lib/security/pam_cloison_totp)\.so' /etc/pam.d/cloison-api
+    awk '$1 == "auth" { o = ($3 == "pam_unix.so" && / use_first_pass( |$)/) ? " use_first_pass" : "";
+    o = ($3 ~ /pam_cloison_totp/ && / console( |$)/) ? " console" : o; printf "%s %s%s;", $2, $3, o }'
+    /etc/pam.d/cloison-api
   register: api_pam_check
   changed_when: false
-  failed_when: api_pam_check.stdout | trim != '2'
+  failed_when: >-
+    api_pam_check.stdout !=
+    'optional /usr/local/lib/security/pam_cloison_passphrase.so;'
+    ~ 'required pam_unix.so use_first_pass;'
+    ~ 'required /usr/local/lib/security/pam_cloison_totp.so;'
 
 - name: Répertoire d'état de l'API (cache scellé, mini-PKI, racine publique)
   ansible.builtin.file:

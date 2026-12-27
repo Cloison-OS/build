@@ -18,7 +18,7 @@ Construction de l'image exportée : `inventories/image` (lab#9, build#26), utili
 ## Composants compilés (helpers C, démons Go)
 
 L'appliance n'a pas de compilateur. Le playbook `helpers.yml` compile et teste sur la VM `build0` du banc :
-- les helpers C du dépôt `helpers` (`pam_cloison_totp`, `cloison-totp`, `cloison-authd`) ;
+- les helpers C du dépôt `helpers` (`pam_cloison_totp`, `pam_cloison_passphrase`, `cloison-totp`, `cloison-authd`) ;
 - les binaires Go `cloison-apid`, `cloison-relayd`, `cloison-init` et `cloison-console` du dépôt `cloisonos` : dernier commit (`git archive`), chaîne `go127` installée sur le builder, `go vet` et tests, binaire statique. Les dépendances sont celles du répertoire `vendor/` du dépôt (`-mod=vendor`, `GOPROXY=off`) : le builder ne télécharge rien. Le playbook échoue si le module FIPS 140-3 n'est pas inscrit dans les binaires ; le contrôle vaut aussi pour `cloison-init`, qui ne chiffre rien mais appartient au même module Go.
 
 Les binaires sont rapatriés dans `artifacts/` (non versionné), puis copiés par les rôles.
@@ -30,6 +30,14 @@ ansible-playbook playbooks/flex.yml      # rôle totp : module PAM, cloison-totp
 
 Connexion console (rôle `totp`, ADR-0029) : comptes locaux uniquement, mot de passe puis code TOTP
 ou code de secours. L'invite affiche l'heure UTC et l'état NTP.
+
+Phrase de passe B29 **acceptée avec ou sans ses espaces** (ADR-0018, helpers#16) : le rôle `totp`
+installe `pam_cloison_passphrase`, en tête des piles `login` et `cloison-api` (rôle `api`).
+Ordre des modules `auth` : `pam_cloison_passphrase` (`optional`, ne décide jamais : retire les
+espaces d'une saisie de forme exacte, 6 groupes de 5 lettres séparés par un espace simple),
+`pam_unix` (`use_first_pass` : la phrase n'est jamais redemandée), puis `pam_cloison_totp`,
+inchangé. Invite et ordre des invites inchangés pour l'opérateur. Contrôles bloquants : modules
+présents (root, `0444`), modules `auth` de chaque pile exactement dans cet ordre.
 
 Enrôlement d'un compte local : `doas cloison-totp enroll [-q] <utilisateur>` (graine, en QR code
 texte avec `-q`, puis 10 codes de secours, affichés une seule fois) ; nouveau jeu :
@@ -51,7 +59,7 @@ Tant que le compte initial n'est pas créé, l'appliance est **non initialisée*
 
 ## API v0 minimale (rôle `api`, cloisonos#19)
 
-- **`cloison-authd`** (root) : vérifie phrase de passe et second facteur par la pile PAM `cloison-api` (`pam_unix` puis `pam_cloison_totp`). Socket `/var/run/cloison/authd.sock`, `0660`, réservé à l'utilisateur de l'API.
+- **`cloison-authd`** (root) : vérifie phrase de passe et second facteur par la pile PAM `cloison-api` (`pam_cloison_passphrase`, `pam_unix` puis `pam_cloison_totp`). Socket `/var/run/cloison/authd.sock`, `0660`, réservé à l'utilisateur de l'API.
 - **`cloison-apid`** : sous l'utilisateur `cloisonapi` (uid 600, sans shell), par `daemon -u`. Il refuse de tourner en root et refuse de démarrer sans module FIPS 140-3. Socket `/var/run/cloison/api/api.sock`, dans son propre répertoire, seul monté dans `mgmt` à terme. Flavor lue dans `/etc/cloison/flavor` (`-flavor`) : sans ce fichier, l'API se tient pour Locked et refuse de démarrer.
 - **Certificat de l'API** : émis par la mini-PKI de l'appliance (cloisonos#43). Le répertoire d'état `/var/db/cloison-api` (`-data`, `0700`, à `cloisonapi`) porte le cache scellé (autorité, certificat de l'API), la clé locale du cache (Flex seulement) et la racine publique `root.crt`, tous créés au premier démarrage. **L'empreinte affichée dans `/var/log/messages` est celle de la racine de l'appliance**, que la CLI épingle. Le rôle retire le certificat provisoire d'avant la mini-PKI et sa clé en clair (`api.crt`, `api.key`).
 - **Noms du certificat** (`-hosts`) : le nom d'hôte et les adresses de l'interface d'administration (`cloison_mgmt_interface`, hors lien local), relevés par le script rc à chaque démarrage, plus `cloison_api_cert_hosts`. La CLI vérifie ainsi le certificat sur l'adresse d'administration, sans autre nom de serveur. Si l'adresse change, l'API réémet son certificat au redémarrage suivant. Le rôle contrôle que le certificat se vérifie sur cette adresse, depuis la racine, à travers le relais.

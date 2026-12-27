@@ -17,6 +17,9 @@
     helpers_components:
       - name: pam_cloison_totp
         artifacts: [pam_cloison_totp.so, cloison-totp]
+      # Phrase B29 acceptée avec ou sans ses espaces (helpers#16).
+      - name: pam_cloison_passphrase
+        artifacts: [pam_cloison_passphrase.so]
       # Compile aussi ../pam_cloison_totp/totp.c : copié dans la même arborescence.
       - name: cloison_authd
         artifacts: [cloison-authd]
@@ -30,7 +33,7 @@
       loop_control:
         label: "{{ item.name }}"
 
-    - name: Compiler et tester (vecteurs RFC 6238)
+    - name: Compiler et tester (vecteurs RFC 6238, forme groupée B29)
       ansible.builtin.command: make clean all test
       args:
         chdir: "{{ helpers_build_dir }}/{{ item.name }}"
