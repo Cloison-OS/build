@@ -116,9 +116,16 @@ cloison_generalize_absent_paths:
   # démarre non initialisée, crée son compte initial sur la console, et l'API reste fermée d'ici là.
   - /var/db/cloison-console/initialized
   - /var/db/cloison-console/lock
+  # Création d'un compte d'administration en cours (cloisonos#23).
+  - /var/db/cloison-console/admin-pending
 # Commentaire (GECOS) que pose le parcours au compte initial (cloisonos#17) : un tel compte ne
 # doit jamais partir dans l'image (contrôle bloquant).
 cloison_initial_account_comment: CloisonOS compte initial (console)
+# Comptes d'administration (cloisonos#23) : créés depuis le menu de la console de l'instance,
+# jamais dans l'image. Contrôle bloquant : ni compte signé de ce commentaire, ni membre du groupe
+# de l'API, en groupe principal comme en groupe supplémentaire.
+cloison_admin_account_comment: CloisonOS compte d'administration (console)
+cloison_admin_group: cloison-admin
 # Restes inertes de la préparation ou de l'image FreeBSD officielle (règle générale, décision du
 # porteur du 2026-12-27) : tout ce qui ne sert plus à l'appliance est retiré, avec son contrôle
 # bloquant. Catalogues des dépôts pkg (FreeBSD-ports, FreeBSD-base : caches, retéléchargés par

@@ -48,6 +48,14 @@ done
 [ -n "$(zfs list -H -t snapshot -o name)" ] && left="$left instantanés-zfs"
 # Compte initial (cloisonos#17) : créé sur la console de l'instance, jamais dans l'image.
 grep -qF ':{{ cloison_initial_account_comment }}:' /etc/passwd && left="$left compte-initial"
+# Comptes d'administration (cloisonos#23) : créés sur la console de l'instance, jamais dans l'image.
+grep -qF ":{{ cloison_admin_account_comment }}:" /etc/passwd && left="$left compte-administration"
+gid=$(awk -F: '$1 == "{{ cloison_admin_group }}" { print $3 }' /etc/group)
+members=$(awk -F: '$1 == "{{ cloison_admin_group }}" { print $4 }' /etc/group)
+[ -n "$members" ] && left="$left membres-{{ cloison_admin_group }}:$members"
+if [ -n "$gid" ]; then
+  for a in $(awk -F: -v g="$gid" '$4 == g { print $1 }' /etc/passwd); do left="$left groupe-principal-{{ cloison_admin_group }}:$a"; done
+fi
 {% if with_account | default(false) %}
 # Compte de la construction ($u, uid $uid), après son retrait.
 pw usershow "$u" >/dev/null 2>&1 && left="$left compte:$u"

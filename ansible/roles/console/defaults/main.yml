@@ -13,3 +13,12 @@ cloison_console_marker: "{{ cloison_console_state_dir }}/initialized"
 # les fournisseurs (noVNC/KVM, console série). Seule la commande change : type de terminal,
 # état et drapeau secure/insecure (rôle hardening) restent ceux de /etc/ttys.
 cloison_console_ttys_regexp: '^((?:ttyv[0-9a-f]+|ttyu[0-9]+)\s+)"/usr/libexec/getty '
+# Compte initial (nom par défaut de cloison-console -account). Seul compte admis à l'entrée
+# « Créer un compte d'administration » du menu (cloisonos#23).
+cloison_console_account: cloisonos
+# Entrée « Créer un compte d'administration » : le menu tourne sous le compte initial, sans
+# privilège ; il relance cloison-console en root par une règle doas qui ne permet que cette
+# commande, avec cet argument, à ce seul compte. Le menu est le shell du compte : aucune autre
+# commande ne peut être passée à doas. doas journalise chaque usage (LOG_AUTHPRIV).
+cloison_console_doas_conf: /usr/local/etc/doas.conf
+cloison_console_doas_rule: "permit nopass {{ cloison_console_account }} as root cmd {{ cloison_console_bin }} args admin"
