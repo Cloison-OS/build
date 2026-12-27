@@ -23,7 +23,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R6 Protéger la ligne de commande noyau | E | P | `/boot` 0700, `loader.conf` 0600 ; R5 ; intégrité : Locked |
 | R7 IOMMU | R | C | `hw.dmar.enable` / `hw.amdiommu` : à valider sur matériel réel |
 | R8 Options mémoire | I | A | ASLR et PIE actifs par défaut ; `kern.elf64.allow_wx=0` (W^X) |
-| R9 Options noyau | I | A | `security.bsd.*` (visibilité des processus, msgbuf, kenv, mlock), `kern.randompid`, pas de vidage mémoire |
+| R9 Options noyau | I | A | `security.bsd.*` (visibilité des processus, msgbuf, kenv, mlock), `kern.randompid`, pas de vidage mémoire ; aucun vidage noyau sur disque (`dumpdev=NO`, aucun `dumpdev` dans `loader.conf`, `dumpon -l` = `/dev/null`, contrôle bloquant) |
 | R10 Interdire le chargement de modules | R | A | `kern_securelevel=1` en fin de démarrage (2+ en Locked) |
 | R11 Yama (ptrace) | I | A | `security.bsd.unprivileged_proc_debug=0` |
 | R12 Réseau IPv4 | I | A | Pas de redirections ni de routage par la source, `blackhole`, `random_id`, `drop_synfin` |
@@ -54,7 +54,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R59 Dépôts de confiance | M | A | Contrôle : dépôts signés (`signature_type: fingerprints`) |
 | R60 Dépôts durcis | R | C | Dépôt CloisonOS (poudriere, Locked) |
 | R61 Mises à jour régulières | M | C | Processus pkgbase et délai de correctif CVE |
-| R62 Services non nécessaires | M | A | `sendmail` NONE, pas de vidage noyau (`dumpdev=NO`), `/tmp` vidé au démarrage |
+| R62 Services non nécessaires | M | A | `sendmail` NONE, pas de vidage noyau (`dumpdev=NO`, voir R9), `/tmp` vidé au démarrage |
 | R63 Fonctionnalités des services | I | P | sshd : pas de redirection ni de tunnel (`DisableForwarding`) |
 | R64–R66 Privilèges et cloisonnement des services | R/E | C | Jails par enclave (ADR-0004), Capsicum |
 | R67 PAM authentification distante | I | N | Pas d'annuaire distant via PAM ; SSO via l'API (ADR-0018) |
@@ -68,6 +68,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R78 Cloisonner les services réseau | R | C | Enclaves (ADR-0004, ADR-0025) |
 | R79 Durcir les services exposés | I | A | **Aucun SSH dans l'image** : paquet retiré par le rôle `finalize` (ADR-0029). Sur le banc seulement : clé publique seule, populations (fédérés P-256, locaux P-384, services P-521 ou RSA 4096), pas d'Ed25519, clé d'hôte P-384 (ADR-0027) |
 | R80 Surface d'attaque réseau | M | P | `syslogd` sans socket réseau ; aucun SSH dans l'image (ADR-0029) ; sur le banc, seul sshd écoute. Exposition de l'API dans l'enclave `mgmt` : rôle réseau |
+| Hors guide : swap chiffrée | — | A | Complément CloisonOS (build#35) : chaque swap de `fstab` passe par son périphérique `.eli`, attaché à chaque démarrage par `geli onetime` (clé aléatoire jamais écrite, perdue à l'arrêt), AES-256 en XTS, secteurs de 4 Kio ; contrôle bloquant (`fstab`, `geli list` : `ONETIME`, algorithme, longueur de clé). Voir ci-dessous |
 
 ## Points à valider
 
@@ -83,3 +84,17 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
   passe root, donc il est inaccessible. Brise-glace : comptes locaux avec mot de passe puis TOTP
   ou code de secours (rôle `totp`, ADR-0029) ; ouverture en Locked : question B27. Pour le banc,
   accès par SSH et `doas`.
+- **Swap chiffrée** (build#35, arbitrage du 2026-12-27) : un instantané du disque emporte la
+  swap, donc des pages de mémoire (clés, secrets, sessions). `geli onetime` (mécanisme natif de
+  `swapon(8)` pour un périphérique `.eli` de `fstab`) tire une clé aléatoire à chaque démarrage,
+  jamais écrite : rien de ce qui est écrit dans la swap n'est lisible après l'arrêt, ni dans un
+  instantané. AES-256 en XTS (`keylen=256` ; `geli` prend 128 bits par défaut), comme le reste du
+  projet. **Pas d'intégrité** (`aalgo`) : elle protège contre une modification de la swap pendant
+  que l'instance tourne, ce que seul l'hyperviseur peut faire, et il lit et modifie déjà la mémoire ;
+  elle ajouterait une allocation par écriture dans le chemin de pagination et réduirait la place
+  utile. La swap de l'image exportée est une partition neuve, jamais écrite (rôle `finalize`).
+- **Vidage noyau** : désactivé plutôt que chiffré. Un vidage contient toute la mémoire du
+  noyau (clés de geli et de la swap comprises) ; le chiffrer (`dumpon -k`) demanderait une clé
+  publique gérée par l'exploitant, et un pare-feu ne sert pas au débogage du noyau. L'image
+  FreeBSD officielle a `dumpdev="AUTO"` (vidage en clair dans la swap) : remplacé par `NO`.
+

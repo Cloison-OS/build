@@ -1,0 +1,72 @@
+---
+# Swap chiffrée par clé éphémère et aucun vidage noyau sur disque (complément hors BP-028,
+# build#35). Sans Python requis par les commandes : outils de la base (awk, swapctl, geli,
+# dumpon). Le contrôle bloquant est dans verify.yml.
+
+# fstab : chaque swap passe par son périphérique .eli. swapon(8) l'attache alors à chaque
+# démarrage par geli onetime (clé aléatoire, détachée à la fermeture), avec les options de fstab.
+- name: Swap - entrées de fstab chiffrées par geli onetime
+  ansible.builtin.shell: |
+    set -e
+    opts='sw,ealgo={{ cloison_hardening_swap_ealgo }},keylen={{ cloison_hardening_swap_keylen }},sectorsize={{ cloison_hardening_swap_sectorsize }}'
+    tmp=$(mktemp /etc/fstab.XXXXXX)
+    awk -v o="$opts" 'BEGIN { OFS = "\t" }
+      /^[[:space:]]*#/ || NF < 3 || $3 != "swap" { print; next }
+      { if ($1 !~ /\.eli$/) $1 = $1 ".eli"; $4 = o; if (NF < 6) { $5 = 0; $6 = 0 }; print }' /etc/fstab > "$tmp"
+    if cmp -s "$tmp" /etc/fstab; then rm -f "$tmp"; exit 0; fi
+    chown root:wheel "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" /etc/fstab
+    echo changed
+  register: hardening_swap_fstab
+  changed_when: "'changed' in hardening_swap_fstab.stdout"
+
+# À chaud : une swap en clair est libérée, puis les swaps de fstab sont activées par leur .eli
+# (nouvelle clé). Les pages en clair déjà écrites sur la partition restent jusqu'à leur
+# écrasement ; l'image exportée ne reprend pas la partition (rôle finalize).
+- name: Swap - basculer à chaud sur la swap chiffrée
+  ansible.builtin.shell: |
+    set -e -o pipefail
+    changed=0
+    # Swap en clair, ou chiffrée avec d'autres paramètres (passe précédente) : libérée.
+    for s in $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }'); do
+      case "$s" in
+        *.eli)
+          g=$(geli list "${s#/dev/}")
+          case "$g" in *"KeyLength: {{ cloison_hardening_swap_keylen }}"*"Flags: "*ONETIME*) continue ;; esac ;;
+      esac
+      swapoff "$s"; changed=1
+    done
+    # swapon -a, et non swapon <périphérique> : seul -a applique les options de fstab (sans elles,
+    # geli onetime prend une clé de 128 bits). Il rend 1 si une swap est déjà active : l'état
+    # est vérifié ensuite, puis par le contrôle bloquant.
+    inactive=""
+    active=" $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }' | tr '\n' ' ') "
+    for s in $(awk '!/^[[:space:]]*#/ && $3 == "swap" { print $1 }' /etc/fstab); do
+      case "$active" in *" $s "*) ;; *) inactive="$inactive $s" ;; esac
+    done
+    if [ -n "$inactive" ]; then
+      swapon -a >/dev/null || true
+      active=" $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }' | tr '\n' ' ') "
+      for s in $inactive; do
+        case "$active" in *" $s "*) ;; *) echo "swap $s non activée"; exit 1 ;; esac
+      done
+      changed=1
+    fi
+    [ "$changed" = 1 ] && echo changed || true
+  register: hardening_swap_live
+  changed_when: "'changed' in hardening_swap_live.stdout"
+
+# Vidage noyau : dumpdev=NO (rc.conf, cloison_hardening_rc) ; aucune variable dumpdev dans
+# loader.conf, qui l'activerait dès le démarrage du noyau ; désactivé à chaud.
+- name: Vidage noyau - aucun dumpdev dans loader.conf
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^[[:space:]]*dumpdev='
+    state: absent
+
+- name: Vidage noyau - désactivé à chaud
+  ansible.builtin.shell: |
+    set -e
+    [ "$(dumpon -l)" = /dev/null ] && exit 0
+    dumpon off && echo changed
+  register: hardening_dump_live
+  changed_when: "'changed' in hardening_dump_live.stdout"
