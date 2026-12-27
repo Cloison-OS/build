@@ -1,0 +1,5 @@
+---
+# init relit /etc/ttys : chaque console dont la commande a changé est relancée.
+- name: Relire ttys (console)
+  ansible.builtin.command: kill -HUP 1
+  changed_when: true

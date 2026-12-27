@@ -1,0 +1,15 @@
+---
+# Premier démarrage sur la console (cloisonos#17, B29) : tant que le compte initial n'est pas
+# créé, l'appliance est « non initialisée ». init(8) lance cloison-console à la place de getty
+# sur chaque console : il déroule le parcours de création du compte initial (phrase de passe,
+# TOTP, codes de secours), puis la console revient à la connexion normale. L'API répond
+# 503 not_initialized jusqu'à la pose du marqueur. Binaire compilé par playbooks/helpers.yml.
+cloison_console_bin: /usr/local/libexec/cloison-console
+# Répertoire d'état (root, 0755 : cloison-apid, sans privilège, lit le marqueur) et marqueur
+# posé en dernier par le parcours. L'image part sans marqueur (rôle finalize).
+cloison_console_state_dir: /var/db/cloison-console
+cloison_console_marker: "{{ cloison_console_state_dir }}/initialized"
+# Consoles dont getty est remplacé : vidéo (ttyv*) et série (ttyu*), les deux présentes chez
+# les fournisseurs (noVNC/KVM, console série). Seule la commande change : type de terminal,
+# état et drapeau secure/insecure (rôle hardening) restent ceux de /etc/ttys.
+cloison_console_ttys_regexp: '^((?:ttyv[0-9a-f]+|ttyu[0-9]+)\s+)"/usr/libexec/getty '

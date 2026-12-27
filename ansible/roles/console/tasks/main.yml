@@ -1,0 +1,76 @@
+---
+- name: Binaire compilé présent (playbooks/helpers.yml)
+  ansible.builtin.stat:
+    path: "{{ cloison_artifacts_dir }}/cloison-console"
+  delegate_to: localhost
+  become: false
+  register: console_artifact
+  failed_when: not console_artifact.stat.exists
+
+- name: Répertoire des binaires auxiliaires
+  ansible.builtin.file:
+    path: "{{ cloison_console_bin | dirname }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+# Lancé par init à la place de getty, et shell du compte initial (menu sans shell).
+- name: Binaire cloison-console
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-console"
+    dest: "{{ cloison_console_bin }}"
+    owner: root
+    group: wheel
+    mode: "0555"
+
+# Bloquant : un binaire qui ne démarre pas laisserait les consoles sans connexion.
+- name: Contrôle - cloison-console démarre
+  ansible.builtin.command: "{{ cloison_console_bin }} -version"
+  register: console_version
+  changed_when: false
+  failed_when: console_version.rc != 0 or not console_version.stdout.startswith('cloison-console ')
+
+- name: Répertoire d'état de la console (marqueur lisible par l'API)
+  ansible.builtin.file:
+    path: "{{ cloison_console_state_dir }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+- name: Consoles - cloison-console à la place de getty (/etc/ttys)
+  ansible.builtin.replace:
+    path: /etc/ttys
+    regexp: "{{ cloison_console_ttys_regexp }}"
+    replace: '\1"{{ cloison_console_bin }} getty '
+  notify: Relire ttys (console)
+
+# Bloquant : plus aucune console ne lance getty directement, et la série comme la vidéo
+# passent par cloison-console.
+- name: Contrôle - consoles série et vidéo par cloison-console
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    direct=$(grep -E '^(ttyv[0-9a-f]+|ttyu[0-9]+)[[:space:]]+"/usr/libexec/getty ' /etc/ttys || true)
+    [ -z "$direct" ] || { echo "getty direct : $direct"; exit 1; }
+    for t in ttyv0 ttyu0; do
+      grep -Eq "^$t[[:space:]]+\"{{ cloison_console_bin }} getty " /etc/ttys || { echo "$t sans cloison-console"; exit 1; }
+    done
+  args:
+    executable: /bin/sh
+  changed_when: false
+
+# Le compte initial n'existe qu'après le parcours, sur l'instance : jamais créé par la
+# préparation ni par cloud-init (B29). Sur le banc, il peut exister (parcours joué) ; ailleurs,
+# sa présence sans marqueur est reprise par le parcours lui-même.
+- name: État d'initialisation (journal)
+  ansible.builtin.command: cat {{ cloison_console_marker }}
+  register: console_marker
+  changed_when: false
+  failed_when: false
+
+- name: État d'initialisation
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'appliance initialisée : ' ~ console_marker.stdout if console_marker.rc == 0
+         else 'appliance non initialisée : parcours du compte initial sur la console, API fermée (503)' }}

@@ -41,6 +41,8 @@ for v in {{ cloison_generalize_rc_unset | join(' ') }}; do
   grep -Eqs "^[[:space:]]*$v=" /etc/rc.conf /etc/rc.conf.local /etc/rc.conf.d/* && left="$left rc.conf:$v"
 done
 [ -n "$(zfs list -H -t snapshot -o name)" ] && left="$left instantanés-zfs"
+# Compte initial (cloisonos#17) : créé sur la console de l'instance, jamais dans l'image.
+grep -qF ':{{ cloison_initial_account_comment }}:' /etc/passwd && left="$left compte-initial"
 {% if with_account | default(false) %}
 # Compte de la construction ($u, uid $uid), après son retrait.
 pw usershow "$u" >/dev/null 2>&1 && left="$left compte:$u"

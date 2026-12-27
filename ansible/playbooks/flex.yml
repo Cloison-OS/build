@@ -20,6 +20,8 @@
     - ntp
     # Second facteur de la console : TOTP ou code de secours (ADR-0029).
     - totp
+    # Premier démarrage sur la console : compte initial, API fermée d'ici là (cloisonos#17, B29).
+    - console
     # API v0 minimale : cloison-apid et cloison-authd (squelette v0, cloisonos#19).
     - api
     # Initialisation compatible cloud-init, sans interpréteur : cloison-init (ADR-0014, cloisonos#8).
