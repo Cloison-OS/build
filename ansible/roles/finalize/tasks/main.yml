@@ -97,6 +97,8 @@
     done
     for d in {{ cloison_api_state_dirs | join(' ') }}; do
       [ -d "$d" ] || continue
+      # Empreinte et sujet de la racine effacée, au journal : aucune trace ne doit en rester.
+      [ -f "$d/root.crt" ] && openssl x509 -in "$d/root.crt" -noout -subject -fingerprint -sha256 | sed 's/^/racine effacée : /'
       if [ -n "$(find "$d" -mindepth 1 -print -quit)" ]; then
         find "$d" -mindepth 1 -delete
         changed=1
@@ -104,7 +106,11 @@
     done
     [ "$changed" = 1 ] && echo "API arrêtée, autorité de la préparation effacée" || echo "aucune autorité dans l'image"
   register: cloison_pki_reset
-  changed_when: "'effacée' in cloison_pki_reset.stdout"
+  changed_when: "'autorité de la préparation effacée' in cloison_pki_reset.stdout"
+
+- name: Autorité effacée (journal)
+  ansible.builtin.debug:
+    msg: "{{ cloison_pki_reset.stdout_lines }}"
 
 - name: Contrôler l'absence d'interpréteur (bloquant)
   ansible.builtin.raw: |
@@ -146,6 +152,12 @@
   register: cloison_pki_check
   changed_when: false
 
+# Généralisation de l'image exportée (build#25) : état propre à la machine effacé ou régénéré au
+# premier démarrage de l'instance, contrôle bloquant. Le banc ne la fait pas (inventaire lab).
+- name: Généraliser l'image (build#25)
+  ansible.builtin.import_tasks: generalize.yml
+  when: cloison_image_generalize | bool
+
 # En dernier : la session Ansible en cours (connexion multiplexée) survit au retrait,
 # le démon encore en mémoire disparaît à l'arrêt de la VM avant la capture de l'image.
 - name: Retirer SSH de l'image (ADR-0029)
@@ -174,3 +186,8 @@
   when: not (cloison_image_keep_sshd | bool)
   register: cloison_ssh_removal
   changed_when: "'retiré' in cloison_ssh_removal.stdout"
+
+# Après le dernier usage de SSH et de doas : compte de la construction, blocs libres, contrôle final.
+- name: Retirer le compte de la construction (build#25)
+  ansible.builtin.import_tasks: build_account.yml
+  when: cloison_image_generalize | bool

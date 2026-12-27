@@ -63,3 +63,85 @@ cloison_ssh_leftovers:
   - /usr/local/etc/rc.d/cloison_sshhostkey
   - /root/.ssh
   - /home/*/.ssh
+
+# Généralisation de l'image exportée (build#25) : tout ce qui est propre à la machine de
+# construction est effacé, ou régénéré au premier démarrage de l'instance. Activée par défaut
+# (côté sûr : l'image) ; le banc la désactive (inventaire lab), sinon flex0 perdrait son compte
+# d'automatisation. Exige cloison_image_keep_sshd: false.
+cloison_image_generalize: true
+# Compte de la construction (seed du banc, nuageinit) : retiré en toute fin, après le dernier
+# usage de SSH et de doas, avec sa règle doas, son groupe, son répertoire et ses fichiers.
+cloison_build_user: "{{ ansible_user }}"
+cloison_doas_conf: /usr/local/etc/doas.conf
+
+# Premier démarrage de l'instance : sentinelle de rc(8) (firstboot_sentinel). Les scripts rc
+# marqués « firstboot » ne s'exécutent qu'en sa présence, puis /etc/rc la retire. Base :
+# zpoolreguid (nouveau GUID du pool, d'après zpool_reguid), growfs, zpoolupgrade ; CloisonOS :
+# cloison_firstboot, qui réactive ce qui est coupé pour le dernier arrêt de la construction.
+cloison_firstboot_sentinel: /firstboot
+cloison_firstboot_script: /usr/local/etc/rc.d/cloison_firstboot
+# Coupés pour le dernier arrêt de la construction (rc.conf.d, fichiers marqués), puis rétablis
+# par cloison_firstboot avant random et utx : graine d'entropie écrite à l'arrêt (rc.d/random),
+# enregistrement d'arrêt de utx (/var/log/utx.log).
+cloison_generalize_marker: "# cloison-generalize (build#25) : retiré au premier démarrage par cloison_firstboot"
+cloison_shutdown_overrides:
+  - { file: /etc/rc.conf.d/random, content: "entropy_file=\"NO\"\nentropy_boot_file=\"NO\"" }
+  - { file: /etc/rc.conf.d/utx, content: "utx_enable=\"NO\"" }
+# Variables de rc.conf retirées : mise à jour des paquets de la base au premier démarrage
+# (firstboot_pkg_upgrade, image FreeBSD officielle), qui changerait l'image validée par le
+# réseau dès que la sentinelle est posée.
+cloison_generalize_rc_unset: [firstboot_pkg_upgrade_enable, firstboot_pkg_upgrade_repos]
+
+# Fichiers propres à la machine, effacés (et absents au contrôle bloquant). Régénérés au premier
+# démarrage : hostid et machine-id (rc.d/hostid, hostid_save : UUID SMBIOS de l'hyperviseur s'il
+# est valable, sinon uuidgen), graines d'entropie (rc.d/random), baux DHCP (dhclient).
+cloison_generalize_absent_paths:
+  - /etc/hostid
+  - /etc/machine-id
+  - /boot/entropy
+  - /entropy
+  - /var/db/entropy-file
+  - /var/run/dmesg.boot
+  - /root/.history
+  - /root/.sh_history
+  - /root/.bash_history
+  - /root/.lesshst
+  - /root/.viminfo
+  - /root/.cache
+  - /var/unbound/unbound_server.key
+  - /var/unbound/unbound_server.pem
+  - /var/unbound/unbound_control.key
+  - /var/unbound/unbound_control.pem
+# Motifs (glob du shell) : rien ne doit y correspondre.
+cloison_generalize_absent_globs:
+  - /var/db/dhclient.leases.*
+  - /var/db/entropy/*
+  - /var/backups/*
+  - /var/db/freebsd-update/*
+  - /var/cache/pkg/*
+  - /var/spool/clientmqueue/*
+  - /var/db/cloison/totp/*
+  - /var/audit/2*
+  - /var/audit/current
+# Répertoires dont le contenu est vidé, puis contrôlé : aucun fichier ordinaire. /var/crash garde
+# minfree (savecore). /tmp et /var/tmp gardent leurs sous-répertoires et sockets.
+cloison_generalize_empty_dirs: [/tmp, /var/tmp, /var/crash]
+cloison_generalize_keep_files: [/var/crash/minfree]
+# Journaux : vidés (droits conservés), archives de newsyslog et états de periodic retirés.
+# Courrier : vidé. Contrôle : tout fichier y est vide.
+cloison_generalize_log_dirs: [/var/log, /var/mail, /var/account]
+cloison_generalize_log_archives: '\.([0-9]+|bz2|gz|xz|zst|today|yesterday)$'
+# Services arrêtés jusqu'à l'arrêt de la VM, pour que rien ne soit plus écrit dans les journaux,
+# la piste d'audit ni /var/db/entropy (save-entropy, lancé par cron). ntpd-rs écrit son journal
+# lui-même (/var/log/ntp_daemon.log), sans syslogd.
+cloison_generalize_stopped_services:
+  - { service: cron, process: cron }
+  - { service: syslogd, process: syslogd }
+  - { service: auditd, process: auditd }
+  - { service: ntp_daemon, process: ntp-daemon }
+# Comptabilité des sessions (utx) : chaque session SSH de la construction y écrit, jusqu'à la
+# dernière, dont la déconnexion est écrite après le contrôle final. En toute fin, chaque fichier
+# est remplacé par un lien vers /dev/null (ZFS ne prend pas les drapeaux uchg et sappnd) : cette
+# déconnexion n'est écrite nulle part. Au premier démarrage, cloison_firstboot remet des fichiers
+# vides (root:wheel, 0644) avant utx.
+cloison_generalize_session_files: [/var/log/utx.log, /var/log/utx.lastlogin, /var/run/utx.active]
