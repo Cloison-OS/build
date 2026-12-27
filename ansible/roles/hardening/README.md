@@ -50,7 +50,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R55 Répertoires temporaires par utilisateur | I | N | Aucun utilisateur interactif non administrateur |
 | R56 Éviter setuid/setgid | M | A | Bits retirés partout sauf `su`, `passwd`, `doas` ; contrôle bloquant |
 | R57 Éviter setuid root | R | A | Idem R56 |
-| R58 Paquets strictement nécessaires | M | A | Retrait des ensembles tests, lib32, débogage, du compilateur, des en-têtes et de at, bluetooth, lp, ppp, sendmail (333 → 138 paquets installés sur le banc) |
+| R58 Paquets strictement nécessaires | M | A | Retrait des ensembles tests, lib32, débogage, du compilateur, des en-têtes et de at, bluetooth, lp, ppp, sendmail, bmake et yp (NIS, qui en dépend), ipf (filtre non utilisé, pf), examples : `/usr/share/mk/meta2deps.py` (python) et `/usr/share/examples/ipfilter/mkfilters` (perl) visaient un interpréteur absent (essai lab#10) (333 → 138 paquets installés sur le banc avant ces derniers retraits) |
 | R59 Dépôts de confiance | M | A | Contrôle : dépôts signés (`signature_type: fingerprints`) |
 | R60 Dépôts durcis | R | C | Dépôt CloisonOS (poudriere, Locked) |
 | R61 Mises à jour régulières | M | C | Processus pkgbase et délai de correctif CVE |

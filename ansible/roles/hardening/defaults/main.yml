@@ -84,6 +84,13 @@ cloison_hardening_pkg_absent:   # motifs glob
   - FreeBSD-lld
   - FreeBSD-lldb
   - FreeBSD-*-dev           # en-têtes et bibliothèques statiques
+  # Scripts inertes visant un interpréteur absent (essai lab#10) : meta2deps.py (python,
+  # /usr/share/mk) vient de bmake, sans objet sans compilateur ; yp (NIS) en dépend. mkfilters
+  # (perl) vient d'ipf, filtre non utilisé (pf) ; examples : exemples de la base.
+  - FreeBSD-bmake*
+  - FreeBSD-yp*
+  - FreeBSD-ipf*
+  - FreeBSD-examples*
 
 # R62 : services (rc.conf).
 cloison_hardening_rc:
