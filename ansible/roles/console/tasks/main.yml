@@ -50,7 +50,7 @@
 # passent par cloison-console.
 - name: Contrôle - consoles série et vidéo par cloison-console
   ansible.builtin.shell: |
-    set -eu
+    set -eu -o pipefail
     direct=$(grep -E '^(ttyv[0-9a-f]+|ttyu[0-9]+)[[:space:]]+"/usr/libexec/getty ' /etc/ttys || true)
     [ -z "$direct" ] || { echo "getty direct : $direct"; exit 1; }
     for t in ttyv0 ttyu0; do
