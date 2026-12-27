@@ -26,7 +26,7 @@
   ansible.builtin.shell: |
     set -e -o pipefail
     changed=0
-    # Swap en clair, ou chiffrée avec d'autres paramètres (passe précédente) : libérée.
+    # Swap en clair, ou chiffrée avec d’autres paramètres (passe précédente) : libérée.
     for s in $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }'); do
       case "$s" in
         *.eli)
@@ -36,7 +36,7 @@
       swapoff "$s"; changed=1
     done
     # swapon -a, et non swapon <périphérique> : seul -a applique les options de fstab (sans elles,
-    # geli onetime prend une clé de 128 bits). Il rend 1 si une swap est déjà active : l'état
+    # geli onetime prend une clé de 128 bits). Il rend 1 si une swap est déjà active : l’état
     # est vérifié ensuite, puis par le contrôle bloquant.
     inactive=""
     active=" $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }' | tr '\n' ' ') "

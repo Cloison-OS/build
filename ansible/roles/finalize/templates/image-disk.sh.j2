@@ -1,9 +1,9 @@
-# Disque de l'image (build#33, build#34), dernière étape de la construction, sans Python ni SSH.
+# Disque de l’image (build#33, build#34), dernière étape de la construction, sans Python ni SSH.
 # Inclus dans la dernière tâche de build_account.yml, après le contrôle final : $pool (pool racine)
-# et fail() y sont définis. Rien n'est écrit ensuite dans la racine copiée.
+# et fail() y sont définis. Rien n’est écrit ensuite dans la racine copiée.
 #
-# 1. Disque de l'image : reconnu à son numéro de série, vide, de la taille du disque de la VM.
-# 2. Table GPT recréée à l'identique (gpart backup | gpart restore : mêmes types, débuts, tailles
+# 1. Disque de l’image : reconnu à son numéro de série, vide, de la taille du disque de la VM.
+# 2. Table GPT recréée à l’identique (gpart backup | gpart restore : mêmes types, débuts, tailles
 #    et étiquettes), donc nouveaux GUID du disque et des partitions. Code de démarrage BIOS
 #    (pmbr, gptzfsboot) posé, partition EFI reformatée (nouveau numéro de volume) et recopiée,
 #    partitions sans système de fichiers recopiées telles quelles ; swap neuve, jamais écrite.
@@ -33,12 +33,12 @@ gpart show "$dst" >/dev/null 2>&1 && fail "disque de l'image $dst non vide (tabl
   fail "disque de l'image $dst : taille différente de $src"
 echo "disque de l'image : $dst ; disque de la construction : $src"
 
-# Nom d'hôte et hostid neutres : l'étiquette du pool et son historique les enregistrent.
+# Nom d’hôte et hostid neutres : l’étiquette du pool et son historique les enregistrent.
 hostname '{{ cloison_image_hostname }}' || fail "nom d'hôte"
 sysctl kern.hostid=0 >/dev/null || fail "hostid"
 
 # 2. Table GPT et partitions hors du pool.
-# Nom du fournisseur d'une partition (vtbd0p2, mais vtbd0s4 pour le type freebsd).
+# Nom du fournisseur d’une partition (vtbd0p2, mais vtbd0s4 pour le type freebsd).
 part() { gpart list "$1" | awk -v i="$2" '$2 == "Name:" { n = $3 } $1 == "index:" && $2 == i { print n; exit }'; }
 gpart backup "$src" > /tmp/.cloison-gpt || fail "gpart backup $src"
 gpart restore -l "$dst" < /tmp/.cloison-gpt || fail "gpart restore $dst"
@@ -79,7 +79,7 @@ zidx=$(echo $zidx)
 [ "$(part "$src" "$zidx")" = "$srcpart" ] || fail "partition ZFS de $src : $zidx, pool sur $srcpart"
 dstpart=$(part "$dst" "$zidx")
 
-# 3. Nouveau pool, mêmes fonctionnalités (le chargeur de l'image les lit toutes) et même ashift.
+# 3. Nouveau pool, mêmes fonctionnalités (le chargeur de l’image les lit toutes) et même ashift.
 ashift=$(zdb -l "$vdev" | awk '$1 == "ashift:" { print $2; exit }')
 [ -n "$ashift" ] || fail "ashift de $vdev"
 feats=$(zpool get -H -o property,value all "$pool" | awk '$1 ~ /^feature@/ && $2 != "disabled" { printf " -o %s=enabled", $1 }')
@@ -113,7 +113,7 @@ for ds in $(zfs list -H -r -o name "$img_tmp"); do
   o=$pool${ds#"$img_tmp"}
   [ "$(zfs get -H -o value guid "$ds")" != "$(zfs get -H -o value guid "$o")" ] || left="$left guid:$ds"
 done
-# GUID du disque : en-tête GPT (LBA 1, octets 56 à 71), que gpart n'affiche pas.
+# GUID du disque : en-tête GPT (LBA 1, octets 56 à 71), que gpart n’affiche pas.
 diskguid() { dd if="/dev/$1" bs=512 skip=1 count=1 2>/dev/null | dd bs=1 skip=56 count=16 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
 [ "$(diskguid "$dst")" != "$(diskguid "$src")" ] || left="$left guid-disque"
 us=$(gpart list "$src" | awk '$1 == "rawuuid:" { print $2 }' | sort)

@@ -40,22 +40,22 @@
       rm -f "$f" && ln -s /dev/null "$f" || fail "$f"
     done
     # Swap : libérée ; elle reste coupée, la VM est ensuite arrêtée. La swap chiffrée (rôle
-    # hardening, .eli de geli onetime) se détache d'elle-même à la fermeture. La partition n'est
-    # pas reprise dans l'image : celle du disque de l'image est neuve (voir plus bas).
+    # hardening, .eli de geli onetime) se détache d’elle-même à la fermeture. La partition n’est
+    # pas reprise dans l’image : celle du disque de l’image est neuve (voir plus bas).
     for s in $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }'); do
       swapoff "$s" || fail "swapoff $s"
       case "$s" in *.eli) [ -e "$s" ] && { geli detach "${s#/dev/}" || fail "geli detach $s"; } ;; esac
       echo "swap $s libérée"
     done
     pool=$(zfs list -H -o name / | cut -d/ -f1)
-    # Cache des pools : il nomme la VM de construction et ses GUID. L'image part sans lui ; le
-    # système le récrit au premier démarrage de l'instance.
+    # Cache des pools : il nomme la VM de construction et ses GUID. L’image part sans lui ; le
+    # système le récrit au premier démarrage de l’instance.
     rm -f {{ cloison_image_zpool_caches | join(' ') }}
     {{ lookup('ansible.builtin.template', 'generalize-check.sh.j2', template_vars={'with_account': true}) }}
     for f in {{ cloison_image_zpool_caches | join(' ') }}; do [ -e "$f" ] && left="$left $f"; done
     if [ -n "$left" ]; then echo "GÉNÉRALISATION INCOMPLÈTE :$left"; exit 1; fi
     echo "compte $u retiré, image généralisée"
-    # Disque de l'image (build#33, build#34) : instantané de la racine généralisée, recopiée sur
+    # Disque de l’image (build#33, build#34) : instantané de la racine généralisée, recopiée sur
     # un disque neuf (nouvelle table GPT, nouveau pool), seul exporté. Contrôle bloquant.
     {{ lookup('ansible.builtin.template', 'image-disk.sh.j2') }}
     echo "disque de l'image prêt : $dst (pool $pool exporté)"
