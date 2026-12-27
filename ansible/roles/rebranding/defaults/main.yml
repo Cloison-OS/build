@@ -10,6 +10,11 @@ cloison_version: 0.0.0-dev
 cloison_home_url: https://cloison-os.fr/
 cloison_bug_url: https://github.com/Cloison-OS/cloisonos/issues
 cloison_security_url: https://cloison-os.fr/securite
+# Nom d'hôte par défaut (rc.conf), à la place de celui de l'image FreeBSD (freebsd). cloison-init
+# écrit le nom de l'instance dans /etc/rc.conf.d/hostname, prioritaire : celui du datasource,
+# sinon le même nom par défaut. rc.conf ne sert que si cloison-init n'a rien écrit (datasource
+# refusé). Arbitrage du porteur du 2026-12-27, cloisonos#49.
+cloison_default_hostname: cloisonos
 
 # Avertissement légal affiché avant authentification (console et SSH).
 cloison_legal_banner: |

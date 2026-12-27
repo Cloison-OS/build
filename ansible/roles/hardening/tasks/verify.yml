@@ -54,3 +54,44 @@
     ('permitrootlogin no' not in hardening_sshd.stdout | lower) or
     ('passwordauthentication no' not in hardening_sshd.stdout | lower) or
     ('ciphers ' ~ (cloison_hardening_ssh_ciphers | join(',')) not in hardening_sshd.stdout | lower)
+
+# Swap (build#35) : chaque swap de fstab passe par geli onetime avec l'algorithme et la clé
+# attendus, et chaque swap active est un .eli à clé éphémère (ONETIME). Sans Python.
+- name: Contrôle - swap chiffrée par clé éphémère (bloquant)
+  ansible.builtin.shell: |
+    set -o pipefail
+    left=""
+    n=0
+    for line in $(awk '!/^[[:space:]]*#/ && $3 == "swap" { print $1 "|" $4 }' /etc/fstab); do
+      dev=${line%%|*} opts=${line#*|}
+      n=$((n + 1))
+      case "$dev" in *.eli) ;; *) left="$left fstab-en-clair:$dev" ;; esac
+      for o in ealgo={{ cloison_hardening_swap_ealgo }} keylen={{ cloison_hardening_swap_keylen }}; do
+        case ",$opts," in *",$o,"*) ;; *) left="$left fstab-$o:$dev" ;; esac
+      done
+    done
+    active=$(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }')
+    for s in $active; do
+      case "$s" in *.eli) ;; *) left="$left swap-en-clair:$s"; continue ;; esac
+      g=$(geli list "${s#/dev/}" 2>/dev/null) || g=""
+      case "$g" in *"Flags: "*ONETIME*) ;; *) left="$left clé-non-éphémère:$s" ;; esac
+      case "$g" in *"EncryptionAlgorithm: {{ cloison_hardening_swap_ealgo }}"*) ;; *) left="$left algorithme:$s" ;; esac
+      case "$g" in *"KeyLength: {{ cloison_hardening_swap_keylen }}"*) ;; *) left="$left clé:$s" ;; esac
+    done
+    [ "$(echo $active | wc -w)" -eq "$n" ] || left="$left swaps-actives:$(echo $active | wc -w)/$n"
+    if [ -n "$left" ]; then echo "SWAP NON CHIFFRÉE :$left"; exit 1; fi
+    echo "$n swap(s) chiffrée(s) par clé éphémère"
+  register: hardening_swap_check
+  changed_when: false
+
+# Vidage noyau : aucun périphérique de vidage, ni dans rc.conf, ni dans loader.conf, ni à chaud.
+- name: Contrôle - aucun vidage noyau sur disque (bloquant)
+  ansible.builtin.shell: |
+    left=""
+    [ "$(sysrc -n dumpdev 2>/dev/null)" = NO ] || left="$left rc.conf:dumpdev"
+    grep -Eq '^[[:space:]]*dumpdev=' /boot/loader.conf && left="$left loader.conf:dumpdev"
+    [ "$(dumpon -l)" = /dev/null ] || left="$left actif:$(dumpon -l)"
+    if [ -n "$left" ]; then echo "VIDAGE NOYAU ACTIF :$left"; exit 1; fi
+    echo "aucun vidage noyau"
+  register: hardening_dump_check
+  changed_when: false

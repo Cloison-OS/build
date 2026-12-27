@@ -5,6 +5,11 @@ left=""
 for f in {{ cloison_generalize_absent_paths | join(' ') }}; do
   if [ -e "$f" ] || [ -L "$f" ]; then left="$left $f"; fi
 done
+# Restes inertes de la préparation ou de l’image officielle ; pkg reste utilisable sur la base installée.
+for f in {{ cloison_generalize_inert_paths | join(' ') }}; do
+  if [ -e "$f" ] || [ -L "$f" ]; then left="$left reste-inerte:$f"; fi
+done
+pkg info -e FreeBSD-runtime || left="$left pkg-inutilisable"
 for f in {{ cloison_generalize_absent_globs | join(' ') }}; do
   if [ -e "$f" ] || [ -L "$f" ]; then left="$left $f"; fi
 done

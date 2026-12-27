@@ -84,6 +84,13 @@ cloison_hardening_pkg_absent:   # motifs glob
   - FreeBSD-lld
   - FreeBSD-lldb
   - FreeBSD-*-dev           # en-têtes et bibliothèques statiques
+  # Scripts inertes visant un interpréteur absent (essai lab#10) : meta2deps.py (python,
+  # /usr/share/mk) vient de bmake, sans objet sans compilateur ; yp (NIS) en dépend. mkfilters
+  # (perl) vient d'ipf, filtre non utilisé (pf) ; examples : exemples de la base.
+  - FreeBSD-bmake*
+  - FreeBSD-yp*
+  - FreeBSD-ipf*
+  - FreeBSD-examples*
 
 # R62 : services (rc.conf).
 cloison_hardening_rc:
@@ -92,6 +99,15 @@ cloison_hardening_rc:
   dumpdev: "NO"               # pas de vidage noyau sur disque (secrets en mémoire)
   clear_tmp_enable: "YES"
   auditd_enable: "YES"        # R73
+
+# Swap et vidage noyau (complément hors BP-028, build#35) : un instantané du
+# disque emporterait la swap, donc des pages de mémoire (clés, secrets, sessions). Chaque swap
+# de fstab est chiffrée par geli onetime (périphérique .eli) : clé aléatoire tirée à chaque
+# démarrage, jamais écrite, perdue à l'arrêt. AES-256 en XTS, comme le reste du projet ; pas
+# d'intégrité (aalgo) : voir le README du rôle. Secteurs de 4 Kio (pages de la swap).
+cloison_hardening_swap_ealgo: AES-XTS
+cloison_hardening_swap_keylen: 256
+cloison_hardening_swap_sectorsize: 4096
 
 # R73 : journalisation d'audit BSM (audit_control).
 cloison_hardening_audit_flags: "lo,aa,ad,ex"   # fm (mprotect...) trop bavard

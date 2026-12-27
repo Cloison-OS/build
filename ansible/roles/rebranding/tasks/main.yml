@@ -118,6 +118,12 @@
     - { name: cloison_osrelease_enable, value: "YES" }
   notify: Régénérer os-release
 
+# Nom d'hôte de repli (rc.conf) ; celui de l'instance vient de cloison-init (rc.conf.d/hostname).
+- name: Nom d'hôte par défaut (rc.conf)
+  community.general.sysrc:
+    name: hostname
+    value: "{{ cloison_default_hostname }}"
+
 # --- Bannières ---------------------------------------------------------------------
 - name: Message d'accueil (motd)
   ansible.builtin.template:

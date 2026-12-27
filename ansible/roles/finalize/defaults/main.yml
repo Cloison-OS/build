@@ -119,6 +119,15 @@ cloison_generalize_absent_paths:
 # Commentaire (GECOS) que pose le parcours au compte initial (cloisonos#17) : un tel compte ne
 # doit jamais partir dans l'image (contrôle bloquant).
 cloison_initial_account_comment: CloisonOS compte initial (console)
+# Restes inertes de la préparation ou de l'image FreeBSD officielle (règle générale, décision du
+# porteur du 2026-12-27) : tout ce qui ne sert plus à l'appliance est retiré, avec son contrôle
+# bloquant. Catalogues des dépôts pkg (FreeBSD-ports, FreeBSD-base : caches, retéléchargés par
+# pkg update ; la base installée, /var/db/pkg/local.sqlite, reste et pkg reste utilisable) ; arbre
+# d'etcupdate (copies de /etc de l'image officielle, rc.d/nuageinit compris ; les mises à jour
+# passent par pkgbase).
+cloison_generalize_inert_paths:
+  - /var/db/pkg/repos
+  - /var/db/etcupdate
 # Motifs (glob du shell) : rien ne doit y correspondre.
 cloison_generalize_absent_globs:
   - /var/db/dhclient.leases.*
@@ -152,3 +161,20 @@ cloison_generalize_stopped_services:
 # déconnexion n'est écrite nulle part. Au premier démarrage, cloison_firstboot remet des fichiers
 # vides (root:wheel, 0644) avant utx.
 cloison_generalize_session_files: [/var/log/utx.log, /var/log/utx.lastlogin, /var/run/utx.active]
+
+# Disque de l'image (build#33, build#34) : la racine généralisée est recopiée, en toute fin de
+# construction, sur un disque neuf attaché par le banc (bin/build-image), seul exporté. Nouvelle
+# table GPT (GUID du disque et des partitions), nouveau pool (GUID du pool, du vdev et des jeux
+# de données), historique du pool limité à la recopie, aucune date de TRIM, aucun bloc libre
+# écrit : les fragments de fichiers effacés restent sur le disque de la construction.
+# Disque reconnu à son numéro de série (diskinfo -s), vide, de la taille du disque de la VM.
+cloison_image_disk_serial: cloison-image
+# Pendant la recopie, le pool de l'image porte ce nom temporaire (zpool create -t) : son nom
+# sur disque reste celui du pool racine, que le chargeur et fstab attendent.
+cloison_image_pool_tmpname: cloison-image
+cloison_image_snapshot: cloison-image
+# Nom d'hôte et hostid de la VM pendant la recopie : l'étiquette du pool et l'historique
+# (création du pool) les enregistrent ; aucun ne doit nommer la VM de construction.
+cloison_image_hostname: cloisonos
+# Cache des pools : il nomme la VM de construction et ses GUID. Retiré avant l'instantané.
+cloison_image_zpool_caches: [/etc/zfs/zpool.cache, /boot/zfs/zpool.cache]

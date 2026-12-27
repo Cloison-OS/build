@@ -1,0 +1,149 @@
+# Disque de l’image (build#33, build#34), dernière étape de la construction, sans Python ni SSH.
+# Inclus dans la dernière tâche de build_account.yml, après le contrôle final : $pool (pool racine)
+# et fail() y sont définis. Rien n’est écrit ensuite dans la racine copiée.
+#
+# 1. Disque de l’image : reconnu à son numéro de série, vide, de la taille du disque de la VM.
+# 2. Table GPT recréée à l’identique (gpart backup | gpart restore : mêmes types, débuts, tailles
+#    et étiquettes), donc nouveaux GUID du disque et des partitions. Code de démarrage BIOS
+#    (pmbr, gptzfsboot) posé, partition EFI reformatée (nouveau numéro de volume) et recopiée,
+#    partitions sans système de fichiers recopiées telles quelles ; swap neuve, jamais écrite.
+# 3. Nouveau pool, sous le nom du pool racine (nom temporaire pendant la recopie), mêmes
+#    fonctionnalités et même ashift ; instantané de la racine généralisée envoyé tel quel
+#    (zfs send -R : jeux de données et propriétés), instantanés retirés, bootfs.
+# 4. Contrôle bloquant, puis export du pool : le disque est prêt à être exporté par le banc.
+set -o pipefail
+img_serial='{{ cloison_image_disk_serial }}'
+img_tmp='{{ cloison_image_pool_tmpname }}'
+img_snap='{{ cloison_image_snapshot }}'
+img_root=/var/tmp/.cloison-image
+vdev=$(zpool status -P "$pool" | awk '$1 ~ "^/dev/" { print $1 }')
+[ "$(echo "$vdev" | wc -w)" -eq 1 ] || fail "pool $pool : un seul vdev attendu ($vdev)"
+srcpart=${vdev#/dev/}
+src=$(echo "$srcpart" | sed -E 's/p[0-9]+$//')
+[ -c "/dev/$src" ] && [ "$src" != "$srcpart" ] || fail "disque du pool $pool introuvable ($vdev)"
+dst=""
+for d in $(sysctl -n kern.disks); do
+  [ "$(diskinfo -s "$d" 2>/dev/null)" = "$img_serial" ] && dst="$dst $d"
+done
+dst=$(echo $dst)
+[ -n "$dst" ] || fail "disque de l'image absent (numéro de série $img_serial, attaché par bin/build-image)"
+[ "$(echo "$dst" | wc -w)" -eq 1 ] && [ "$dst" != "$src" ] || fail "disque de l'image ambigu : $dst"
+gpart show "$dst" >/dev/null 2>&1 && fail "disque de l'image $dst non vide (table de partitions)"
+[ "$(diskinfo "$dst" | awk '{ print $3 }')" = "$(diskinfo "$src" | awk '{ print $3 }')" ] ||
+  fail "disque de l'image $dst : taille différente de $src"
+echo "disque de l'image : $dst ; disque de la construction : $src"
+
+# Nom d’hôte et hostid neutres : l’étiquette du pool et son historique les enregistrent.
+hostname '{{ cloison_image_hostname }}' || fail "nom d'hôte"
+sysctl kern.hostid=0 >/dev/null || fail "hostid"
+
+# 2. Table GPT et partitions hors du pool.
+# Nom du fournisseur d’une partition (vtbd0p2, mais vtbd0s4 pour le type freebsd).
+part() { gpart list "$1" | awk -v i="$2" '$2 == "Name:" { n = $3 } $1 == "index:" && $2 == i { print n; exit }'; }
+gpart backup "$src" > /tmp/.cloison-gpt || fail "gpart backup $src"
+gpart restore -l "$dst" < /tmp/.cloison-gpt || fail "gpart restore $dst"
+zidx=""
+while read -r i type start size label; do
+  case "$i" in ''|GPT|MBR) continue ;; esac
+  ps=$(part "$src" "$i") pd=$(part "$dst" "$i")
+  [ -c "/dev/$ps" ] && [ -c "/dev/$pd" ] || fail "partition $i : /dev/$ps ou /dev/$pd absente"
+  case "$type" in
+    freebsd-boot)
+      gpart bootcode -b /boot/pmbr -p /boot/gptzfsboot -i "$i" "$dst" >/dev/null || fail "code de démarrage BIOS" ;;
+    efi)
+      fat=$(dd if="/dev/$ps" bs=512 count=1 2>/dev/null | dd bs=1 skip=82 count=5 2>/dev/null)
+      [ "$fat" = FAT32 ] || fail "partition EFI de $src : FAT32 attendu ($fat)"
+      vol=$(fstyp -l "/dev/$ps" | awk '{ print $2 }')
+      newfs_msdos -F 32 -c 1 ${vol:+-L "$vol"} "/dev/$pd" >/dev/null || fail "partition EFI de $dst"
+      esp=$(mount -p | awk -v d="/dev/$ps" -v l="/dev/gpt/$label" '$1 == d || $1 == l { print $2; exit }')
+      mkdir -p "$img_root.esp-src" "$img_root.esp"
+      if [ -z "$esp" ]; then
+        mount -t msdosfs -o ro "/dev/$ps" "$img_root.esp-src" || fail "montage de l'EFI de $src"
+        esp=$img_root.esp-src
+      fi
+      mount -t msdosfs "/dev/$pd" "$img_root.esp" || fail "montage de l'EFI de $dst"
+      cp -R "$esp/" "$img_root.esp" || fail "copie de l'EFI"
+      diff -r "$esp" "$img_root.esp" >/dev/null || fail "EFI recopiée différente"
+      umount "$img_root.esp" || fail "démontage de l'EFI"
+      mount -p | awk -v m="$img_root.esp-src" '$2 == m { f = 1 } END { exit !f }' && umount "$img_root.esp-src"
+      rmdir "$img_root.esp" "$img_root.esp-src" ;;
+    freebsd-swap) ;;
+    freebsd-zfs) zidx="$zidx $i" ;;
+    freebsd)
+      dd if="/dev/$ps" of="/dev/$pd" bs=1m conv=sparse status=none || fail "partition $i ($label)" ;;
+    *) fail "partition $i de $src : type $type non prévu" ;;
+  esac
+done < /tmp/.cloison-gpt
+rm -f /tmp/.cloison-gpt
+zidx=$(echo $zidx)
+[ "$(part "$src" "$zidx")" = "$srcpart" ] || fail "partition ZFS de $src : $zidx, pool sur $srcpart"
+dstpart=$(part "$dst" "$zidx")
+
+# 3. Nouveau pool, mêmes fonctionnalités (le chargeur de l’image les lit toutes) et même ashift.
+ashift=$(zdb -l "$vdev" | awk '$1 == "ashift:" { print $2; exit }')
+[ -n "$ashift" ] || fail "ashift de $vdev"
+feats=$(zpool get -H -o property,value all "$pool" | awk '$1 ~ /^feature@/ && $2 != "disabled" { printf " -o %s=enabled", $1 }')
+bootfs=$(zpool get -H -o value bootfs "$pool")
+case "$bootfs" in "$pool"/*) ;; *) fail "bootfs de $pool : $bootfs" ;; esac
+mkdir -p "$img_root"
+# shellcheck disable=SC2086
+zpool create -d $feats -o ashift="$ashift" -o cachefile=none -O mountpoint=none -O canmount=off \
+  -R "$img_root" -t "$img_tmp" "$pool" "/dev/$dstpart" || fail "création du pool de l'image"
+zfs snapshot -r "$pool@$img_snap" || fail "instantané de $pool"
+# Compression lz4 sur tous les jeux de données : -o compression=lz4 la pose sur la racine du pool
+# de l’image et la fait hériter par tous ceux reçus (zfs receive -R), et les données, envoyées non
+# compressées (pas de -c), sont réécrites compressées. Exception à venir : le jeu de données
+# chiffré par ZFS (ADR-0015) sera sans compression (voir le README).
+zfs send -R "$pool@$img_snap" | zfs receive -F -u -o compression=lz4 "$img_tmp" || fail "recopie de $pool"
+zfs destroy -r "$pool@$img_snap" || fail "instantanés de $pool"
+zfs destroy -r "$img_tmp@$img_snap" || fail "instantanés du pool de l'image"
+# Propriétés posées à la création, pour que rien ne soit monté : celles reçues de la racine reprennent.
+zfs inherit -S mountpoint "$img_tmp" && zfs inherit -S canmount "$img_tmp" || fail "propriétés de la racine du pool"
+zpool set bootfs="$img_tmp/${bootfs#"$pool"/}" "$img_tmp" || fail "bootfs du pool de l'image"
+
+# 4. Contrôle bloquant : mêmes jeux de données et propriétés, aucun instantané, GUID nouveaux,
+#    racine démarrable (chargeur, sentinelle du premier démarrage), sans cache des pools.
+left=""
+props=name,type,mountpoint,canmount,exec,setuid,devices,atime,recordsize,readonly
+a=$(zfs list -H -r -t filesystem,volume -o "$props" "$pool" | sed "s|^$pool|P|")
+b=$(zfs list -H -r -t filesystem,volume -o "$props" "$img_tmp" | sed "s|^$img_tmp|P|; s|	$img_root/*|	/|; s|	//|	/|")
+[ "$a" = "$b" ] || left="$left jeux-de-données-différents"
+[ -n "$(zfs list -H -t snapshot -o name -r "$img_tmp")" ] && left="$left instantanés"
+# Compression lz4 effective : propriété sur chaque jeu de données, et données de la racine
+# réellement compressées (taux supérieur à 1).
+for ds in $(zfs list -H -r -t filesystem -o name "$img_tmp"); do
+  [ "$(zfs get -H -o value compression "$ds")" = lz4 ] || left="$left compression:$ds"
+done
+r=$(zfs get -H -o value compressratio "$img_tmp/${bootfs#"$pool"/}" | tr -d x)
+[ "$(echo "$r" | awk '{ print ($1 > 1.0) }')" = 1 ] || left="$left compression-inopérante:$r"
+echo "espace utilisé : construction $(zfs get -H -p -o value used "$pool" | awk '{ printf "%.0f", $1 / 1048576 }') Mio, image $(zfs get -H -p -o value used "$img_tmp" | awk '{ printf "%.0f", $1 / 1048576 }') Mio (racine : taux $r)"
+[ "$(zpool get -H -o value guid "$img_tmp")" != "$(zpool get -H -o value guid "$pool")" ] || left="$left guid-pool"
+gs=$(zdb -l "$vdev" | awk '$1 == "guid:" { print $2; exit }')
+gd=$(zdb -l "/dev/$dstpart" | awk '$1 == "guid:" { print $2; exit }')
+[ -n "$gd" ] && [ "$gd" != "$gs" ] || left="$left guid-vdev"
+for ds in $(zfs list -H -r -o name "$img_tmp"); do
+  o=$pool${ds#"$img_tmp"}
+  [ "$(zfs get -H -o value guid "$ds")" != "$(zfs get -H -o value guid "$o")" ] || left="$left guid:$ds"
+done
+# GUID du disque : en-tête GPT (LBA 1, octets 56 à 71), que gpart n’affiche pas.
+diskguid() { dd if="/dev/$1" bs=512 skip=1 count=1 2>/dev/null | dd bs=1 skip=56 count=16 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
+[ "$(diskguid "$dst")" != "$(diskguid "$src")" ] || left="$left guid-disque"
+us=$(gpart list "$src" | awk '$1 == "rawuuid:" { print $2 }' | sort)
+ud=$(gpart list "$dst" | awk '$1 == "rawuuid:" { print $2 }' | sort)
+[ -n "$ud" ] && [ -z "$(printf '%s\n%s\n' "$us" "$ud" | sort | uniq -d)" ] || left="$left guid-gpt"
+mkdir -p "$img_root.racine"
+mount -t zfs -o ro "$img_tmp/${bootfs#"$pool"/}" "$img_root.racine" || fail "montage de la racine de l'image"
+for f in /boot/loader.efi /boot/kernel/kernel /etc/rc.conf {{ cloison_firstboot_sentinel }} {{ cloison_firstboot_script }}; do
+  [ -e "$img_root.racine$f" ] || left="$left absent:$f"
+done
+for f in {{ cloison_image_zpool_caches | join(' ') }}; do
+  [ -e "$img_root.racine$f" ] && left="$left présent:$f"
+done
+grep -q "^$u:" "$img_root.racine/etc/passwd" && left="$left compte:$u"
+umount "$img_root.racine" && rmdir "$img_root.racine" || fail "démontage de la racine de l'image"
+if [ -n "$left" ]; then echo "DISQUE DE L'IMAGE INCORRECT :$left"; exit 1; fi
+echo "disque de l'image : GPT $(diskguid "$dst"), $(gpart list "$dst" | awk '$1 == "rawuuid:" { n++ } END { print n }') partitions, GUID nouveaux"
+echo "pool de l'image : guid $(zpool get -H -o value guid "$img_tmp"), vdev $gd, bootfs $(zpool get -H -o value bootfs "$img_tmp")"
+zpool export "$img_tmp" || fail "export du pool de l'image"
+rmdir "$img_root" 2>/dev/null
+zdb -l "/dev/$dstpart" | awk '$1 == "name:" || $1 == "state:" || $1 == "hostname:" || $1 == "hostid:" { print "étiquette : " $0 }' | sort -u

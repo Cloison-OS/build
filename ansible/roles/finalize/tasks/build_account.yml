@@ -2,15 +2,15 @@
 # Dernière tâche de la construction de l'image (build#25), après le retrait de SSH : la session
 # en cours (connexion multiplexée, élévation déjà obtenue) survit au retrait du compte, mais
 # plus rien ne peut être lancé ensuite, ni par SSH ni par doas. Tout se fait donc dans une seule
-# tâche : retrait du compte de la construction, effacement des blocs libres, contrôle bloquant
-# complet de la généralisation. La VM est ensuite arrêtée par ACPI (bin/lab stop).
+# tâche : retrait du compte de la construction, contrôle bloquant complet de la généralisation,
+# puis recopie sur le disque de l'image. La VM est ensuite arrêtée par ACPI (bin/lab stop).
 #
-# Blocs libres : sans TRIM, le contenu des fichiers effacés (clés d'hôte SSH, autorité de la
-# préparation, cache de nuageinit, journaux) resterait dans les blocs libres du pool et partirait
-# dans l'image exportée. zpool trim les rend au disque virtuel (discard=unmap côté QEMU) : ils se
-# relisent à zéro et l'export aplati et compressé ne les emporte pas. Le swap, hors du pool, est
-# libéré et rendu de même (trim(8)).
-- name: Retirer le compte de la construction, effacer les blocs libres, contrôle final (bloquant)
+# Disque de l'image (build#33, build#34) : rien de ce disque n'est exporté. Ses blocs libres
+# gardent le contenu des fichiers effacés, et ses identifiants (GUID GPT et ZFS, historique du
+# pool, date du TRIM) viennent de l'image FreeBSD et de la construction. La racine généralisée
+# est recopiée (zfs send -R | zfs receive) sur le disque de l'image, neuf, attaché par le banc :
+# seuls les blocs vivants y sont écrits. Voir templates/image-disk.sh.j2 et le README.
+- name: Retirer le compte de la construction, contrôle final, disque de l'image (bloquant)
   ansible.builtin.raw: |
     fail() { echo "GÉNÉRALISATION : $*"; exit 1; }
     u='{{ cloison_build_user }}'
@@ -39,76 +39,29 @@
     for f in {{ cloison_generalize_session_files | join(' ') }}; do
       rm -f "$f" && ln -s /dev/null "$f" || fail "$f"
     done
-    # Swap : libéré, mis à zéro, puis rendu au disque. Il reste coupé, la VM est ensuite arrêtée.
+    # Swap : libérée ; elle reste coupée, la VM est ensuite arrêtée. La swap chiffrée (rôle
+    # hardening, .eli de geli onetime) se détache d’elle-même à la fermeture. La partition n’est
+    # pas reprise dans l’image : celle du disque de l’image est neuve (voir plus bas).
     for s in $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }'); do
       swapoff "$s" || fail "swapoff $s"
-      mib=$(( $(diskinfo "$s" | awk '{ print $3 }') / 1048576 ))
-      dd if=/dev/zero of="$s" bs=1m count="$mib" status=none || fail "mise à zéro de $s"
-      trim -f -q "$s" || fail "trim $s"
-      echo "swap $s libéré, mis à zéro et rendu au disque ($mib Mio)"
+      case "$s" in *.eli) [ -e "$s" ] && { geli detach "${s#/dev/}" || fail "geli detach $s"; } ;; esac
+      echo "swap $s libérée"
     done
     pool=$(zfs list -H -o name / | cut -d/ -f1)
-    # ZIL (journal des écritures synchrones) : par précaution, une écriture synchrone par jeu de
-    # données, avant et après la mise à zéro, fait tourner ses blocs de journal, pour que ceux
-    # que le démontage libère pendant la mise hors tension soient pris dans un espace déjà mis
-    # à zéro. Quelques transactions (zpool sync) appliquent ensuite les libérations différées.
-    zil_turn() {
-      for m in $(zfs list -H -o mountpoint,mounted,readonly -t filesystem | awk '$2 == "yes" && $3 == "off" && $1 ~ "^/" { print $1 }'); do
-        f=$(mktemp "$m/.cloison-zil.XXXXXX" 2>/dev/null) || continue
-        echo . > "$f" && fsync "$f"
-        rm -f "$f"
-      done
-      for _ in 1 2 3 4; do zpool sync "$pool"; sleep 1; done
-    }
-    zil_turn
-    # Le TRIM seul ne suffit pas : QEMU ne libère que des clusters qcow2 entiers (64 Kio), et
-    # zpool trim saute les plages de moins de 32 Kio (vfs.zfs.trim.extent_bytes_min). Un petit
-    # fichier effacé entre deux blocs occupés resterait lisible. Tout espace libre est donc mis
-    # à zéro, par un fichier de zéros écrit pour saturer le pool dans un jeu de données
-    # temporaire (compression coupée, sinon les zéros ne seraient pas écrits), puis détruit.
-    # zpool initialize seul laissait des plages libres intactes (journaux de la construction
-    # retrouvés dans une image, puis sur une VM jetable). zpool initialize (valeur 0) complète
-    # ensuite, pour la réserve du pool que le fichier ne peut pas occuper.
-    ds="$pool/cloison-zero"
-    zfs create -o compression=off -o recordsize=1M -o sync=disabled -o mountpoint=/var/tmp/.cloison-zero "$ds" ||
-      fail "jeu de données $ds"
-    dd if=/dev/zero of=/var/tmp/.cloison-zero/zero bs=1m status=none 2>/dev/null
-    sync
-    zpool sync "$pool"
-    echo "espace libre rempli de zéros : $(du -m /var/tmp/.cloison-zero/zero | cut -f1) Mio"
-    zfs destroy "$ds" || fail "destruction de $ds"
-    n=0
-    until [ "$(zpool get -H -o value freeing "$pool")" = 0 ]; do
-      n=$((n + 1)); [ "$n" -gt 120 ] && fail "libération de $ds inachevée"; sleep 1
-    done
-    for _ in 1 2 3 4; do zpool sync "$pool"; sleep 1; done
-    iv=$(sysctl -n vfs.zfs.initialize_value) || fail "vfs.zfs.initialize_value"
-    sysctl vfs.zfs.initialize_value=0 >/dev/null || fail "valeur de zpool initialize"
-    zpool initialize -u "$pool" 2>/dev/null
-    zpool initialize -w "$pool" || fail "zpool initialize $pool"
-    sysctl vfs.zfs.initialize_value="$iv" >/dev/null
-    zpool status -i "$pool" | grep -q 'initialized, completed' || fail "zpool initialize $pool inachevé"
-    echo "espace libre du pool $pool mis à zéro"
-    # Le fil de zpool initialize se termine après -w, et -u est refusé tant que ce fil existe. Un état
-    # « initialized » restant ne porte que la date ; il est effacé dès que possible.
-    n=0
-    until zpool initialize -u "$pool" 2>/dev/null; do
-      n=$((n + 1)); [ "$n" -gt 30 ] && { echo "état de zpool initialize conservé"; break; }; sleep 2
-    done
-    # Les nouveaux blocs de journal sont pris dans un espace mis à zéro ; les précédents,
-    # libérés, ne portent plus que la seule écriture de zil_turn.
-    zil_turn
-    min=$(sysctl -n vfs.zfs.trim.extent_bytes_min) || fail "vfs.zfs.trim.extent_bytes_min"
-    sysctl vfs.zfs.trim.extent_bytes_min=512 >/dev/null || fail "seuil du TRIM"
-    zpool trim -w "$pool" || fail "zpool trim $pool"
-    sysctl vfs.zfs.trim.extent_bytes_min="$min" >/dev/null
-    zpool status -t "$pool" | grep -E '\((100% trimmed|trimmed)' | sed 's/^[[:space:]]*/trim : /'
+    # Cache des pools : il nomme la VM de construction et ses GUID. L’image part sans lui ; le
+    # système le récrit au premier démarrage de l’instance.
+    rm -f {{ cloison_image_zpool_caches | join(' ') }}
     {{ lookup('ansible.builtin.template', 'generalize-check.sh.j2', template_vars={'with_account': true}) }}
+    for f in {{ cloison_image_zpool_caches | join(' ') }}; do [ -e "$f" ] && left="$left $f"; done
     if [ -n "$left" ]; then echo "GÉNÉRALISATION INCOMPLÈTE :$left"; exit 1; fi
-    echo "compte $u retiré, blocs libres rendus au disque, image généralisée"
+    echo "compte $u retiré, image généralisée"
+    # Disque de l’image (build#33, build#34) : instantané de la racine généralisée, recopiée sur
+    # un disque neuf (nouvelle table GPT, nouveau pool), seul exporté. Contrôle bloquant.
+    {{ lookup('ansible.builtin.template', 'image-disk.sh.j2') }}
+    echo "disque de l'image prêt : $dst (pool $pool exporté)"
   register: cloison_build_account_removal
   changed_when: true
 
-- name: Compte de la construction, blocs libres (journal)
+- name: Compte de la construction, disque de l'image (journal)
   ansible.builtin.debug:
     msg: "{{ cloison_build_account_removal.stdout_lines }}"

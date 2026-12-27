@@ -25,6 +25,10 @@
   ansible.builtin.import_tasks: services.yml
   tags: [bp028_r62, bp028_r71, bp028_r73, bp028_r80]
 
+- name: Swap chiffrée et vidage noyau (hors BP-028, R9, R62)
+  ansible.builtin.import_tasks: swap.yml
+  tags: [bp028_swap, bp028_r9, bp028_r62]
+
 - name: SSH (R32, R79, R80)
   ansible.builtin.import_tasks: ssh.yml
   tags: [bp028_r32, bp028_r79, bp028_r80]

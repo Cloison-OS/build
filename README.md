@@ -17,7 +17,7 @@ Phase de conception : pas encore de code. Les décisions d'architecture sont con
 
 Pré-version de banc, **non publiée** : rien n'est mis en ligne avant validation du porteur.
 
-1. **Construction** (lab#9), une seule commande depuis le banc : `bin/build-image [--vhdx]`. VM neuve `img0` depuis l'image FreeBSD officielle, `helpers.yml` sur `build0`, `flex.yml` avec l'inventaire `ansible/inventories/image` (SSH retiré par `finalize`, contrôles bloquants), arrêt ACPI, puis export. Résultat et journal dans `exports/CloisonOS-Flex-<version>/` du banc (non versionné).
+1. **Construction** (lab#9), une seule commande depuis le banc : `bin/build-image [--vhdx]`. VM neuve `img0` depuis l'image FreeBSD officielle, `helpers.yml` sur `build0`, `flex.yml` avec l'inventaire `ansible/inventories/image` (SSH retiré par `finalize`, contrôles bloquants, racine généralisée recopiée sur le **disque de l'image**, disque neuf attaché à `img0` : nouvelle table GPT, nouveau pool, seuls les blocs vivants, voir `ansible/README.md`), arrêt ACPI, puis export de ce seul disque. Résultat et journal dans `exports/CloisonOS-Flex-<version>/` du banc (non versionné).
 2. **Export** (`scripts/export-image.sh`, lancé par le banc) :
 
    | Fichier | Rôle |

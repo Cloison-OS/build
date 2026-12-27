@@ -79,6 +79,7 @@
     sed -i '' -E "s/[[:space:]]+$h([[:space:]]|\$)/\1/g" /etc/hosts
     rm -rf {{ cloison_generalize_absent_paths | join(' ') }}
     rm -rf {{ cloison_generalize_absent_globs | join(' ') }}
+    rm -rf {{ cloison_generalize_inert_paths | join(' ') }}
     for d in {{ cloison_generalize_empty_dirs | join(' ') }}; do
       [ -d "$d" ] || continue
       find "$d" -type f | while read -r f; do

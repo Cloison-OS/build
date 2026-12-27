@@ -10,28 +10,33 @@
 # Rien n'est signé ni publié ici : la signature est faite hors ligne par le porteur
 # (scripts/sign-image.sh), la publication seulement après sa validation.
 #
-# Usage : sh scripts/export-image.sh [--vhdx] [--info <fichier>] <disque.qcow2> <sortie> <nom>
-#   <disque.qcow2>  disque de la VM arrêtée (overlay du banc : vms/<vm>/disk.qcow2)
+# Usage : sh scripts/export-image.sh [--vhdx] [--info <fichier>] [--base <image>] <disque.qcow2> <sortie> <nom>
+#   <disque.qcow2>  disque de l'image, VM arrêtée : disque de l'image recopié par finalize
+#                   (vms/<vm>/image.qcow2, build#34), ou overlay du banc (vms/<vm>/disk.qcow2)
+#   --base <image>  image FreeBSD de base pour le manifeste, quand le disque n'en a pas
+#                   (disque de l'image) ; défaut : la dernière image de la chaîne du disque
 #   <sortie>        répertoire de sortie (non versionné), créé au besoin
 #   <nom>           préfixe des fichiers, ex. CloisonOS-Flex-0.0.1-amd64
 # Lancé par bin/build-image du banc (lab#9). Outils : qemu-img, sha256sum.
 set -eu
 
-VHDX=0 INFO=
+VHDX=0 INFO='' BASE=''
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--vhdx) VHDX=1; shift ;;
+	--base) [ $# -ge 2 ] || { echo "ÉCHEC : --base sans fichier"; exit 2; }; BASE=$2; shift 2 ;;
 	--info) [ $# -ge 2 ] || { echo "ÉCHEC : --info sans fichier"; exit 2; }; INFO=$2; shift 2 ;;
 	--) shift; break ;;
 	-*) echo "ÉCHEC : option inconnue $1"; exit 2 ;;
 	*) break ;;
 	esac
 done
-[ $# -eq 3 ] || { echo "usage : sh scripts/export-image.sh [--vhdx] [--info <fichier>] <disque.qcow2> <sortie> <nom>"; exit 2; }
+[ $# -eq 3 ] || { echo "usage : sh scripts/export-image.sh [--vhdx] [--info <fichier>] [--base <image>] <disque.qcow2> <sortie> <nom>"; exit 2; }
 DISK=$1 OUT=$2 NAME=$3
 echo "$NAME" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z.+-]*$' || { echo "ÉCHEC : nom $NAME"; exit 1; }
 [ -f "$DISK" ] || { echo "ÉCHEC : disque absent : $DISK"; exit 1; }
 [ -z "$INFO" ] || [ -f "$INFO" ] || { echo "ÉCHEC : fichier de provenance absent : $INFO"; exit 1; }
+[ -z "$BASE" ] || [ -f "$BASE" ] || { echo "ÉCHEC : image de base absente : $BASE"; exit 1; }
 command -v qemu-img >/dev/null || { echo "ÉCHEC : qemu-img absent"; exit 1; }
 
 QCOW=$NAME.qcow2 VHD=$NAME.vhdx MANIFEST=$NAME-MANIFEST.txt
@@ -42,9 +47,11 @@ done
 
 # Le verrou de qemu-img refuse un disque ouvert en écriture : la VM doit être arrêtée.
 qemu-img info "$DISK" >/dev/null || { echo "ÉCHEC : disque illisible ou VM en marche : $DISK"; exit 1; }
-BASE=$(qemu-img info --output=json --backing-chain "$DISK" |
-	sed -n 's/^ *"filename": "\(.*\)",\{0,1\}$/\1/p' | tail -n 1)
-[ -n "$BASE" ] || BASE=$DISK
+if [ -z "$BASE" ]; then
+	BASE=$(qemu-img info --output=json --backing-chain "$DISK" |
+		sed -n 's/^ *"filename": "\(.*\)",\{0,1\}$/\1/p' | tail -n 1)
+	[ -n "$BASE" ] || BASE=$DISK
+fi
 
 # Fichiers en cours d'écriture sous un nom temporaire : un fichier final est toujours complet.
 umask 022

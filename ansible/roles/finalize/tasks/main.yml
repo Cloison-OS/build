@@ -125,6 +125,11 @@
           basename "$f" | grep -Eiq "${re}[0-9.]*\$|^f?lua[0-9.]*\$" && echo "binaire: $f"
         done
       done
+      # Scripts dont la première ligne vise un interpréteur interdit (#!/usr/bin/env python...) :
+      # inertes sans lui, ils ne doivent pas non plus rester dans l’image (essai lab#10).
+      find / \( -path /dev -o -path /proc -o -path /boot/efi \) -prune -o -type f -size -4096k \
+        -exec awk -v re="{{ cloison_forbidden_interpreters | join('|') }}|f?lua" \
+        'FNR == 1 { if ($0 ~ "^#!" && $0 ~ ("[/ ](" re ")[0-9.]*([[:space:]]|$)")) print "script: " FILENAME; nextfile }' {} + 2>/dev/null
     )
     if [ -n "$found" ]; then echo "INTERPRÉTEURS PRÉSENTS :"; echo "$found"; exit 1; fi
     for t in $tolerated; do [ -e "$t" ] && echo "toléré : $t"; done
