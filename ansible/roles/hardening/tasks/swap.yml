@@ -8,7 +8,8 @@
 - name: Swap - entrées de fstab chiffrées par geli onetime
   ansible.builtin.shell: |
     set -e
-    opts='sw,ealgo={{ cloison_hardening_swap_ealgo }},keylen={{ cloison_hardening_swap_keylen }},sectorsize={{ cloison_hardening_swap_sectorsize }}'
+    opts='sw,ealgo={{ cloison_hardening_swap_ealgo }},keylen={{ cloison_hardening_swap_keylen }}'
+    opts="$opts,sectorsize={{ cloison_hardening_swap_sectorsize }}"
     tmp=$(mktemp /etc/fstab.XXXXXX)
     awk -v o="$opts" 'BEGIN { OFS = "\t" }
       /^[[:space:]]*#/ || NF < 3 || $3 != "swap" { print; next }

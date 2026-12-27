@@ -169,4 +169,3 @@ cloison_image_snapshot: cloison-image
 cloison_image_hostname: cloisonos
 # Cache des pools : il nomme la VM de construction et ses GUID. Retiré avant l'instantané.
 cloison_image_zpool_caches: [/etc/zfs/zpool.cache, /boot/zfs/zpool.cache]
-

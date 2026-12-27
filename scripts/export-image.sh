@@ -20,7 +20,7 @@
 # Lancé par bin/build-image du banc (lab#9). Outils : qemu-img, sha256sum.
 set -eu
 
-VHDX=0 INFO= BASE=
+VHDX=0 INFO='' BASE=''
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--vhdx) VHDX=1; shift ;;
