@@ -17,7 +17,7 @@ set -eu
 [ $# -eq 3 ] || { echo "usage : sh scripts/sign-image.sh <répertoire> <certificat.crt> <clé.key>"; exit 2; }
 DIR=$1 CRT=$2 KEY=$3
 README=$(cd "$(dirname "$0")/.." && pwd)/README.md
-[ -f "$CRT" ] && [ -f "$KEY" ] || { echo "ÉCHEC : certificat ou clé absent"; exit 1; }
+if [ ! -f "$CRT" ] || [ ! -f "$KEY" ]; then echo "ÉCHEC : certificat ou clé absent"; exit 1; fi
 # Chemins absolus : le script travaille ensuite dans le répertoire de l'image.
 CRT=$(cd "$(dirname "$CRT")" && pwd)/$(basename "$CRT")
 KEY=$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY")
@@ -25,6 +25,7 @@ KEY=$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY")
 [ ! -e "$DIR/SHA256SUMS.p7s" ] || { echo "ÉCHEC : $DIR/SHA256SUMS.p7s existe déjà"; exit 1; }
 
 FP=$(openssl x509 -in "$CRT" -outform DER | sha256sum | cut -c1-64)
+# shellcheck disable=SC2016  # accents graves littéraux, ceux du README
 PINNED=$(sed -n 's/^.*Empreinte du certificat de signature des versions : `\([0-9a-f]\{64\}\)`.*$/\1/p' "$README")
 [ -n "$PINNED" ] || { echo "ÉCHEC : empreinte épinglée absente du README"; exit 1; }
 [ "$FP" = "$PINNED" ] || { echo "ÉCHEC : certificat $FP différent de l'empreinte publiée $PINNED"; exit 1; }
