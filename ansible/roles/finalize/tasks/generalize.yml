@@ -1,0 +1,109 @@
+---
+# Généralisation de l'image exportée (build#25), sans Python (module raw). Avant le retrait de SSH :
+# rien de ce qui est fait ici ne coupe la session en cours. Le compte de la construction est
+# retiré en toute fin (build_account.yml).
+
+- name: Généralisation - compatible avec l'inventaire
+  ansible.builtin.assert:
+    that:
+      - not (cloison_image_keep_sshd | bool)
+      - cloison_build_user | length > 0
+      - cloison_build_user != 'root'
+    fail_msg: >-
+      cloison_image_generalize retire le compte de la construction : réservé à l'image exportée
+      (cloison_image_keep_sshd: false). Le banc la désactive (inventaires lab).
+    quiet: true
+
+# Valeurs de la machine de construction, au journal : les instances ne doivent pas les reprendre.
+# Empreintes des graines seulement, jamais leur contenu ; les graines sont ensuite effacées.
+- name: Généralisation - valeurs propres à la machine de construction (journal)
+  ansible.builtin.raw: |
+    pool=$(zfs list -H -o name / | cut -d/ -f1)
+    echo "hostid : $(sysctl -n kern.hostid)"
+    echo "hostuuid : $(sysctl -n kern.hostuuid)"
+    echo "machine-id : $(cat /etc/machine-id 2>/dev/null)"
+    echo "pool $pool, GUID : $(zpool get -H -o value guid "$pool")"
+    for f in /boot/entropy /entropy; do
+      [ -f "$f" ] && echo "graine $f : sha256 $(sha256 -q "$f")"
+    done
+    echo "nom d'hôte : $(hostname) ; rc.conf : $(sysrc -n hostname 2>/dev/null)"
+    echo "scripts du premier démarrage :" $(grep -l 'KEYWORD:.*firstboot' /etc/rc.d/* /usr/local/etc/rc.d/* 2>/dev/null)
+  register: cloison_generalize_before
+  changed_when: false
+
+- name: Généralisation - résultat
+  ansible.builtin.debug:
+    msg: "{{ cloison_generalize_before.stdout_lines }}"
+
+# 1. Plus rien n'écrit dans les journaux, la piste d'audit ni /var/db/entropy jusqu'à l'arrêt
+#    (syslogd, auditd, ntpd-rs, cron pour save-entropy). Les arrêts de rc qui écriraient une graine (random) ou un
+#    enregistrement d'arrêt (utx) sont coupés pour ce dernier arrêt seulement : fichiers de
+#    rc.conf.d marqués, retirés au premier démarrage par cloison_firstboot.
+# 2. Effacement : hostid, machine-id, graines, baux DHCP, journaux, historiques, caches,
+#    temporaires, sauvegardes de periodic, enrôlements TOTP, nom de la VM de construction.
+# 3. Sentinelle du premier démarrage : GUID du pool (zpoolreguid), puis cloison_firstboot.
+- name: Généralisation - effacer l'état propre à la machine, préparer le premier démarrage
+  ansible.builtin.raw: |
+    fail() { echo "GÉNÉRALISATION : $*"; exit 1; }
+    {% for s in cloison_generalize_stopped_services %}
+    service {{ s.service }} onestatus >/dev/null 2>&1 && { service {{ s.service }} onestop >/dev/null || fail "arrêt de {{ s.service }}"; }
+    n=0
+    while pgrep -x {{ s.process }} >/dev/null; do
+      n=$((n + 1)); [ "$n" -gt 20 ] && fail "{{ s.process }} tourne encore"; sleep 1
+    done
+    {% endfor %}
+    umask 022
+    cat > {{ cloison_firstboot_script }}.tmp <<'CLOISON_EOF' || fail "script du premier démarrage"
+    {{ lookup('ansible.builtin.template', 'cloison_firstboot.j2') }}
+    CLOISON_EOF
+    chown root:wheel {{ cloison_firstboot_script }}.tmp && chmod 0555 {{ cloison_firstboot_script }}.tmp &&
+      mv -f {{ cloison_firstboot_script }}.tmp {{ cloison_firstboot_script }} || fail "script du premier démarrage"
+    mkdir -p /etc/rc.conf.d
+    {% for o in cloison_shutdown_overrides %}
+    printf '%s\n%s\n' '{{ cloison_generalize_marker }}' '{{ o.content }}' > {{ o.file }} || fail "{{ o.file }}"
+    {% endfor %}
+    pool=$(zfs list -H -o name / | cut -d/ -f1)
+    case " $(sysrc -n zpool_reguid 2>/dev/null) " in
+      *" $pool "*) ;;
+      *) sysrc zpool_reguid+=" $pool" >/dev/null || fail "zpool_reguid" ;;
+    esac
+    for v in {{ cloison_generalize_rc_unset | join(' ') }}; do
+      for f in /etc/rc.conf /etc/rc.conf.local; do
+        [ -f "$f" ] && grep -Eq "^[[:space:]]*$v=" "$f" && { sysrc -f "$f" -x "$v" || fail "$f : $v"; }
+      done
+    done
+    # Nom de la VM de construction (nuageinit) : retiré de rc.conf et de /etc/hosts. Le nom de
+    # chaque instance vient de son datasource (cloison-init, rc.conf.d/hostname).
+    h='{{ inventory_hostname }}'
+    [ "$(sysrc -f /etc/rc.conf -n hostname 2>/dev/null)" = "$h" ] && sysrc -f /etc/rc.conf -x hostname
+    sed -i '' -E "s/[[:space:]]+$h([[:space:]]|\$)/\1/g" /etc/hosts
+    rm -rf {{ cloison_generalize_absent_paths | join(' ') }}
+    rm -rf {{ cloison_generalize_absent_globs | join(' ') }}
+    for d in {{ cloison_generalize_empty_dirs | join(' ') }}; do
+      [ -d "$d" ] || continue
+      find "$d" -type f | while read -r f; do
+        case " {{ cloison_generalize_keep_files | join(' ') }} " in *" $f "*) continue ;; esac
+        rm -f "$f"
+      done
+    done
+    for d in {{ cloison_generalize_log_dirs | join(' ') }}; do
+      [ -d "$d" ] || continue
+      find "$d" -type f | grep -E '{{ cloison_generalize_log_archives }}' | xargs -r rm -f
+      find "$d" -type f -size +0 | while read -r f; do : > "$f"; done
+    done
+    : > {{ cloison_firstboot_sentinel }} || fail "sentinelle"
+    echo "état propre à la machine effacé ; premier démarrage préparé (pool $pool)"
+  register: cloison_generalize_state
+  changed_when: true
+
+- name: Généralisation - état effacé (journal)
+  ansible.builtin.debug:
+    msg: "{{ cloison_generalize_state.stdout_lines }}"
+
+- name: Généralisation - contrôle de l'état effacé (bloquant)
+  ansible.builtin.raw: |
+    {{ lookup('ansible.builtin.template', 'generalize-check.sh.j2') }}
+    if [ -n "$left" ]; then echo "GÉNÉRALISATION INCOMPLÈTE :$left"; exit 1; fi
+    echo "aucun état propre à la machine de construction (hors compte de la construction)"
+  register: cloison_generalize_check
+  changed_when: false

@@ -1,0 +1,65 @@
+# Contrôle bloquant de la généralisation (build#25), sans Python. Liste explicite de ce qui ne
+# doit plus exister dans l'image. Compte de la construction : contrôlé seulement en toute fin
+# (with_account), après son retrait. Le résultat est dans $left.
+left=""
+for f in {{ cloison_generalize_absent_paths | join(' ') }}; do
+  if [ -e "$f" ] || [ -L "$f" ]; then left="$left $f"; fi
+done
+for f in {{ cloison_generalize_absent_globs | join(' ') }}; do
+  if [ -e "$f" ] || [ -L "$f" ]; then left="$left $f"; fi
+done
+for d in {{ cloison_generalize_empty_dirs | join(' ') }}; do
+  [ -d "$d" ] || continue
+  for f in $(find "$d" -type f); do
+    case " {{ cloison_generalize_keep_files | join(' ') }} " in *" $f "*) continue ;; esac
+    left="$left $f"
+  done
+done
+for d in {{ cloison_generalize_log_dirs | join(' ') }}; do
+  [ -d "$d" ] || continue
+  for f in $(find "$d" -type f -size +0); do
+    case " {{ cloison_generalize_session_files | join(' ') }} " in *" $f "*) continue ;; esac
+    left="$left journal-non-vide:$f"
+  done
+  for f in $(find "$d" -type f | grep -E '{{ cloison_generalize_log_archives }}'); do left="$left archive:$f"; done
+done
+for p in {{ cloison_generalize_stopped_services | map(attribute='process') | join(' ') }}; do
+  pgrep -x "$p" >/dev/null && left="$left processus:$p"
+done
+# Nom de la VM de construction : ni dans la configuration ni dans l'état (fichiers texte).
+found=$(grep -rIlw '{{ inventory_hostname }}' /etc /usr/local/etc /boot/loader.conf /var/db /root 2>/dev/null)
+[ -n "$found" ] && left="$left nom-de-construction:$(echo $found | tr ' ' ,)"
+# Premier démarrage de l'instance : sentinelle, script, arrêts coupés, GUID du pool.
+[ -f {{ cloison_firstboot_sentinel }} ] || left="$left sentinelle-absente:{{ cloison_firstboot_sentinel }}"
+[ -x {{ cloison_firstboot_script }} ] || left="$left script-absent:{{ cloison_firstboot_script }}"
+{% for o in cloison_shutdown_overrides %}
+grep -qxF '{{ cloison_generalize_marker }}' {{ o.file }} 2>/dev/null || left="$left arrêt-non-coupé:{{ o.file }}"
+{% endfor %}
+pool=$(zfs list -H -o name / | cut -d/ -f1)
+case " $(sysrc -n zpool_reguid 2>/dev/null) " in *" $pool "*) ;; *) left="$left zpool_reguid-sans:$pool" ;; esac
+for v in {{ cloison_generalize_rc_unset | join(' ') }}; do
+  grep -Eqs "^[[:space:]]*$v=" /etc/rc.conf /etc/rc.conf.local /etc/rc.conf.d/* && left="$left rc.conf:$v"
+done
+[ -n "$(zfs list -H -t snapshot -o name)" ] && left="$left instantanés-zfs"
+{% if with_account | default(false) %}
+# Compte de la construction ($u, uid $uid), après son retrait.
+pw usershow "$u" >/dev/null 2>&1 && left="$left compte:$u"
+pw groupshow "$u" >/dev/null 2>&1 && left="$left groupe:$u"
+for g in $(awk -F: -v u="$u" '{ n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] == u) print $1 }' /etc/group); do
+  left="$left membre:$g"
+done
+grep -Eq "^[[:space:]]*(permit|deny)([[:space:]]+(nopass|nolog|persist|keepenv))*[[:space:]]+:?$u([[:space:]]|\$)" \
+  {{ cloison_doas_conf }} 2>/dev/null && left="$left doas:$u"
+for f in /home/$u /usr/home/$u /var/mail/$u /var/cron/tabs/$u /var/at/jobs/$u; do
+  if [ -e "$f" ]; then left="$left $f"; fi
+done
+for m in $(zfs list -H -o mountpoint -t filesystem | grep '^/'); do
+  [ -d "$m" ] || continue
+  for f in $(find "$m" -xdev -uid "$uid" 2>/dev/null); do left="$left propriété-$uid:$f"; done
+done
+swapctl -l | grep -q '^/dev/' && left="$left swap-actif"
+# Comptabilité des sessions : liens vers /dev/null jusqu'au premier démarrage.
+for f in {{ cloison_generalize_session_files | join(' ') }}; do
+  [ -L "$f" ] && [ "$(readlink "$f")" = /dev/null ] || left="$left session-non-coupée:$f"
+done
+{% endif %}

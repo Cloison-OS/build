@@ -1,0 +1,49 @@
+#!/bin/sh
+# Géré par Ansible (rôle finalize, build#25). Posé par la généralisation de l'image exportée.
+#
+# PROVIDE: cloison_firstboot
+# REQUIRE: FILESYSTEMS
+# BEFORE: random utx netif
+# KEYWORD: firstboot nojail
+#
+# Premier démarrage d'une instance de l'image : ne s'exécute qu'en présence de la sentinelle
+# {{ cloison_firstboot_sentinel }}, que /etc/rc retire en fin de démarrage. La construction a coupé,
+# pour son dernier arrêt seulement, l'écriture de la graine d'entropie et l'enregistrement
+# d'arrêt de utx : sinon toutes les instances démarreraient avec la même graine. Ce script les
+# rétablit avant random et utx, et remet en fichiers la comptabilité des sessions (utx), liée à
+# /dev/null pour que la dernière déconnexion de la construction n'y soit pas écrite.
+# random écrit alors des graines propres à l'instance, tirées du générateur du noyau (graine
+# UEFI du chargeur, RDRAND/RDSEED, virtio-rng selon l'hyperviseur). hostid, machine-id et GUID
+# du pool sont régénérés par la base (hostid, hostid_save, zpoolreguid).
+
+. /etc/rc.subr
+
+name="cloison_firstboot"
+desc="Premier démarrage d'une image CloisonOS généralisée"
+start_cmd="cloison_firstboot_start"
+stop_cmd=":"
+
+cloison_firstboot_start()
+{
+	local f
+
+	# Seuls les fichiers posés par la généralisation, reconnus à leur marque, sont retirés.
+	for f in {{ cloison_shutdown_overrides | map(attribute='file') | join(' ') }}; do
+		if [ -f "$f" ] && grep -qxF '{{ cloison_generalize_marker }}' "$f"; then
+			rm -f "$f"
+		fi
+	done
+	# Comptabilité des sessions : liens vers /dev/null posés par la construction.
+	for f in {{ cloison_generalize_session_files | join(' ') }}; do
+		if [ -L "$f" ] && [ "$(readlink "$f")" = /dev/null ]; then
+			rm -f "$f"
+			install -o root -g wheel -m 0644 /dev/null "$f"
+		fi
+	done
+	# Défense en profondeur : aucun bail de la construction n'est rejoué par dhclient.
+	rm -f /var/db/dhclient.leases.*
+	echo "CloisonOS : premier démarrage, graine d'entropie et journal utx propres à l'instance."
+}
+
+load_rc_config $name
+run_rc_command "$1"

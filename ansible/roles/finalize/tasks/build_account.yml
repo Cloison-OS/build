@@ -1,0 +1,84 @@
+---
+# Dernière tâche de la construction de l'image (build#25), après le retrait de SSH : la session
+# en cours (connexion multiplexée, élévation déjà obtenue) survit au retrait du compte, mais
+# plus rien ne peut être lancé ensuite, ni par SSH ni par doas. Tout se fait donc dans une seule
+# tâche : retrait du compte de la construction, effacement des blocs libres, contrôle bloquant
+# complet de la généralisation. La VM est ensuite arrêtée par ACPI (bin/lab stop).
+#
+# Blocs libres : sans TRIM, le contenu des fichiers effacés (clés d'hôte SSH, autorité de la
+# préparation, cache de nuageinit, journaux) resterait dans les blocs libres du pool et partirait
+# dans l'image exportée. zpool trim les rend au disque virtuel (discard=unmap côté QEMU) : ils se
+# relisent à zéro et l'export aplati et compressé ne les emporte pas. Le swap, hors du pool, est
+# libéré et rendu de même (trim(8)).
+- name: Retirer le compte de la construction, effacer les blocs libres, contrôle final (bloquant)
+  ansible.builtin.raw: |
+    fail() { echo "GÉNÉRALISATION : $*"; exit 1; }
+    u='{{ cloison_build_user }}'
+    uid=$(id -u "$u") || fail "compte $u introuvable"
+    [ "$uid" -gt 0 ] || fail "compte $u : uid $uid"
+    # Règle doas de la construction (seed du banc : permit nopass), puis compte, groupe,
+    # répertoire, courrier et crontab (pw userdel -r). Les processus de la session en cours
+    # disparaissent avec la VM.
+    if [ -f {{ cloison_doas_conf }} ]; then
+      sed -i '' -E "/^[[:space:]]*(permit|deny)([[:space:]]+(nopass|nolog|persist|keepenv))*[[:space:]]+:?$u([[:space:]]|\$)/d" \
+        {{ cloison_doas_conf }} || fail "règle doas de $u"
+    fi
+    pw userdel -n "$u" -r || fail "retrait de $u"
+    pw groupshow "$u" >/dev/null 2>&1 && { pw groupdel -n "$u" || fail "groupe $u"; }
+    rm -rf "/home/$u" "/usr/home/$u" "/var/mail/$u" "/var/cron/tabs/$u"
+    # pw écrit le retrait dans /var/log/userlog : journaux vidés à nouveau.
+    for d in {{ cloison_generalize_log_dirs | join(' ') }}; do
+      [ -d "$d" ] && find "$d" -type f -size +0 | while read -r f; do : > "$f"; done
+    done
+    # Fichiers laissés hors du répertoire (temporaires, etc.).
+    for m in $(zfs list -H -o mountpoint -t filesystem | grep '^/'); do
+      [ -d "$m" ] && find "$m" -xdev -uid "$uid" -delete 2>/dev/null
+    done
+    # Comptabilité des sessions : liens vers /dev/null, remplacés par des fichiers vides au premier
+    # démarrage (cloison_firstboot). Sinon la déconnexion de cette session y serait écrite.
+    for f in {{ cloison_generalize_session_files | join(' ') }}; do
+      rm -f "$f" && ln -s /dev/null "$f" || fail "$f"
+    done
+    # Swap : libéré, mis à zéro, puis rendu au disque. Il reste coupé, la VM est ensuite arrêtée.
+    for s in $(swapctl -l | awk '$1 ~ "^/dev/" { print $1 }'); do
+      swapoff "$s" || fail "swapoff $s"
+      mib=$(( $(diskinfo "$s" | awk '{ print $3 }') / 1048576 ))
+      dd if=/dev/zero of="$s" bs=1m count="$mib" status=none || fail "mise à zéro de $s"
+      trim -f -q "$s" || fail "trim $s"
+      echo "swap $s libéré, mis à zéro et rendu au disque ($mib Mio)"
+    done
+    # Libérations différées de ZFS (quelques transactions) : forcées avant la mise à zéro.
+    pool=$(zfs list -H -o name / | cut -d/ -f1)
+    for _ in 1 2 3 4; do zpool sync "$pool"; sleep 1; done
+    # Le TRIM seul ne suffit pas : QEMU ne libère que des clusters qcow2 entiers (64 Kio), et
+    # zpool trim saute les plages de moins de 32 Kio (vfs.zfs.trim.extent_bytes_min). Un petit
+    # fichier effacé entre deux blocs occupés resterait lisible. zpool initialize écrit donc des
+    # zéros (vfs.zfs.initialize_value) sur tout espace libre du pool, son état est ensuite effacé
+    # (-u), puis le TRIM rend les clusters au fichier hôte.
+    iv=$(sysctl -n vfs.zfs.initialize_value) || fail "vfs.zfs.initialize_value"
+    sysctl vfs.zfs.initialize_value=0 >/dev/null || fail "valeur de zpool initialize"
+    zpool initialize -u "$pool" 2>/dev/null
+    zpool initialize -w "$pool" || fail "zpool initialize $pool"
+    sysctl vfs.zfs.initialize_value="$iv" >/dev/null
+    zpool status -i "$pool" | grep -q 'initialized, completed' || fail "zpool initialize $pool inachevé"
+    echo "espace libre du pool $pool mis à zéro"
+    # Le fil de zpool initialize se termine après -w, et -u est refusé tant que ce fil existe. Un état
+    # « initialized » restant ne porte que la date ; il est effacé dès que possible.
+    n=0
+    until zpool initialize -u "$pool" 2>/dev/null; do
+      n=$((n + 1)); [ "$n" -gt 30 ] && { echo "état de zpool initialize conservé"; break; }; sleep 2
+    done
+    min=$(sysctl -n vfs.zfs.trim.extent_bytes_min) || fail "vfs.zfs.trim.extent_bytes_min"
+    sysctl vfs.zfs.trim.extent_bytes_min=512 >/dev/null || fail "seuil du TRIM"
+    zpool trim -w "$pool" || fail "zpool trim $pool"
+    sysctl vfs.zfs.trim.extent_bytes_min="$min" >/dev/null
+    zpool status -t "$pool" | grep -E '\((100% trimmed|trimmed)' | sed 's/^[[:space:]]*/trim : /'
+    {{ lookup('ansible.builtin.template', 'generalize-check.sh.j2', template_vars={'with_account': true}) }}
+    if [ -n "$left" ]; then echo "GÉNÉRALISATION INCOMPLÈTE :$left"; exit 1; fi
+    echo "compte $u retiré, blocs libres rendus au disque, image généralisée"
+  register: cloison_build_account_removal
+  changed_when: true
+
+- name: Compte de la construction, blocs libres (journal)
+  ansible.builtin.debug:
+    msg: "{{ cloison_build_account_removal.stdout_lines }}"

@@ -6,6 +6,11 @@
 # bloquant. La VM est ensuite arrêtée par ACPI (bin/lab stop), sans SSH.
 cloison_image_keep_sshd: false
 
+# Généralisation (build#25) : rien de propre à img0 ne part dans l'image (hostid, GUID du pool,
+# graines d'entropie, baux DHCP, journaux, compte de la construction, blocs libres). Remet la
+# valeur par défaut du rôle, que le réglage repris du banc désactive.
+cloison_image_generalize: true
+
 # Pas de nom propre au banc dans le certificat de l'API. Il est de toute façon effacé par
 # finalize avec l'autorité de la préparation, puis recréé au premier démarrage de l'instance.
 cloison_api_cert_hosts: []
