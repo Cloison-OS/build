@@ -90,7 +90,11 @@ mkdir -p "$img_root"
 zpool create -d $feats -o ashift="$ashift" -o cachefile=none -O mountpoint=none -O canmount=off \
   -R "$img_root" -t "$img_tmp" "$pool" "/dev/$dstpart" || fail "création du pool de l'image"
 zfs snapshot -r "$pool@$img_snap" || fail "instantané de $pool"
-zfs send -R "$pool@$img_snap" | zfs receive -F -u "$img_tmp" || fail "recopie de $pool"
+# Compression lz4 sur tous les jeux de données : -o compression=lz4 la pose sur la racine du pool
+# de l’image et la fait hériter par tous ceux reçus (zfs receive -R), et les données, envoyées non
+# compressées (pas de -c), sont réécrites compressées. Exception à venir : le jeu de données
+# chiffré par ZFS (ADR-0015) sera sans compression (voir le README).
+zfs send -R "$pool@$img_snap" | zfs receive -F -u -o compression=lz4 "$img_tmp" || fail "recopie de $pool"
 zfs destroy -r "$pool@$img_snap" || fail "instantanés de $pool"
 zfs destroy -r "$img_tmp@$img_snap" || fail "instantanés du pool de l'image"
 # Propriétés posées à la création, pour que rien ne soit monté : celles reçues de la racine reprennent.
@@ -100,11 +104,19 @@ zpool set bootfs="$img_tmp/${bootfs#"$pool"/}" "$img_tmp" || fail "bootfs du poo
 # 4. Contrôle bloquant : mêmes jeux de données et propriétés, aucun instantané, GUID nouveaux,
 #    racine démarrable (chargeur, sentinelle du premier démarrage), sans cache des pools.
 left=""
-props=name,type,mountpoint,canmount,compression,exec,setuid,devices,atime,recordsize,readonly
+props=name,type,mountpoint,canmount,exec,setuid,devices,atime,recordsize,readonly
 a=$(zfs list -H -r -t filesystem,volume -o "$props" "$pool" | sed "s|^$pool|P|")
 b=$(zfs list -H -r -t filesystem,volume -o "$props" "$img_tmp" | sed "s|^$img_tmp|P|; s|	$img_root/*|	/|; s|	//|	/|")
 [ "$a" = "$b" ] || left="$left jeux-de-données-différents"
 [ -n "$(zfs list -H -t snapshot -o name -r "$img_tmp")" ] && left="$left instantanés"
+# Compression lz4 effective : propriété sur chaque jeu de données, et données de la racine
+# réellement compressées (taux supérieur à 1).
+for ds in $(zfs list -H -r -t filesystem -o name "$img_tmp"); do
+  [ "$(zfs get -H -o value compression "$ds")" = lz4 ] || left="$left compression:$ds"
+done
+r=$(zfs get -H -o value compressratio "$img_tmp/${bootfs#"$pool"/}" | tr -d x)
+[ "$(echo "$r" | awk '{ print ($1 > 1.0) }')" = 1 ] || left="$left compression-inopérante:$r"
+echo "espace utilisé : construction $(zfs get -H -p -o value used "$pool" | awk '{ printf "%.0f", $1 / 1048576 }') Mio, image $(zfs get -H -p -o value used "$img_tmp" | awk '{ printf "%.0f", $1 / 1048576 }') Mio (racine : taux $r)"
 [ "$(zpool get -H -o value guid "$img_tmp")" != "$(zpool get -H -o value guid "$pool")" ] || left="$left guid-pool"
 gs=$(zdb -l "$vdev" | awk '$1 == "guid:" { print $2; exit }')
 gd=$(zdb -l "/dev/$dstpart" | awk '$1 == "guid:" { print $2; exit }')

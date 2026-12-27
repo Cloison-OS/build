@@ -119,6 +119,15 @@ cloison_generalize_absent_paths:
 # Commentaire (GECOS) que pose le parcours au compte initial (cloisonos#17) : un tel compte ne
 # doit jamais partir dans l'image (contrôle bloquant).
 cloison_initial_account_comment: CloisonOS compte initial (console)
+# Restes inertes de la préparation ou de l'image FreeBSD officielle (règle générale, décision du
+# porteur du 2026-12-27) : tout ce qui ne sert plus à l'appliance est retiré, avec son contrôle
+# bloquant. Catalogues des dépôts pkg (FreeBSD-ports, FreeBSD-base : caches, retéléchargés par
+# pkg update ; la base installée, /var/db/pkg/local.sqlite, reste et pkg reste utilisable) ; arbre
+# d'etcupdate (copies de /etc de l'image officielle, rc.d/nuageinit compris ; les mises à jour
+# passent par pkgbase).
+cloison_generalize_inert_paths:
+  - /var/db/pkg/repos
+  - /var/db/etcupdate
 # Motifs (glob du shell) : rien ne doit y correspondre.
 cloison_generalize_absent_globs:
   - /var/db/dhclient.leases.*

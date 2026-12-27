@@ -97,4 +97,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
   noyau (clés de geli et de la swap comprises) ; le chiffrer (`dumpon -k`) demanderait une clé
   publique gérée par l'exploitant, et un pare-feu ne sert pas au débogage du noyau. L'image
   FreeBSD officielle a `dumpdev="AUTO"` (vidage en clair dans la swap) : remplacé par `NO`.
+- **Compression et chiffrement** : les jeux de données de l'image sont en lz4 (rôle `finalize`).
+  Le futur jeu de données chiffré par ZFS (ADR-0015) sera sans compression : compresser avant de
+  chiffrer fait fuir la compressibilité du clair dans la taille des blocs chiffrés.
 
