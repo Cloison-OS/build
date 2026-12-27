@@ -2,7 +2,7 @@
 - name: Binaires compilés présents (playbooks/helpers.yml)
   ansible.builtin.stat:
     path: "{{ cloison_artifacts_dir }}/{{ item }}"
-  loop: [pam_cloison_totp.so, cloison-totp]
+  loop: [pam_cloison_totp.so, pam_cloison_passphrase.so, cloison-totp]
   delegate_to: localhost
   become: false
   register: totp_artifacts
@@ -16,13 +16,25 @@
     group: wheel
     mode: "0755"
 
-- name: Module PAM
+# pam_cloison_passphrase : phrase B29 acceptée avec ou sans ses espaces (helpers#16), en
+# tête des piles login et cloison-api (rôle api).
+- name: Modules PAM
   ansible.builtin.copy:
-    src: "{{ cloison_artifacts_dir }}/pam_cloison_totp.so"
-    dest: /usr/local/lib/security/pam_cloison_totp.so
+    src: "{{ cloison_artifacts_dir }}/{{ item }}"
+    dest: "/usr/local/lib/security/{{ item }}"
     owner: root
     group: wheel
     mode: "0444"
+  loop: [pam_cloison_totp.so, pam_cloison_passphrase.so]
+
+- name: Contrôle - modules PAM présents (root, 0444)
+  ansible.builtin.shell: |
+    set -eu
+    for m in pam_cloison_totp pam_cloison_passphrase; do
+      f=/usr/local/lib/security/$m.so
+      [ "$(stat -f '%Su %Lp' "$f")" = "root 444" ] || { echo "$f : propriétaire ou mode"; exit 1; }
+    done
+  changed_when: false
 
 - name: Outil d'enrôlement et de codes de secours
   ansible.builtin.copy:
@@ -42,7 +54,7 @@
   loop: [/var/db/cloison, "{{ cloison_totp_dir }}"]
 
 # Pris en compte à la prochaine connexion : aucune session en cours n'est touchée.
-- name: Pile PAM de la connexion console (mot de passe puis TOTP ou code de secours)
+- name: Pile PAM de la connexion console (phrase avec ou sans espaces, mot de passe puis TOTP ou code de secours)
   ansible.builtin.template:
     src: pam-login.j2
     dest: /etc/pam.d/login
@@ -51,10 +63,18 @@
     mode: "0644"
   when: cloison_totp_console | bool
 
-- name: Contrôle - second facteur exigé à la console
+# Ordre exact des modules auth : normalisation de la phrase, phrase (sans nouvelle invite),
+# second facteur ; aucun autre module auth.
+- name: Contrôle - pile auth de la console dans l'ordre, second facteur exigé
   ansible.builtin.command: >-
-    grep -Ec '^auth[[:space:]]+required[[:space:]]+(pam_unix|/usr/local/lib/security/pam_cloison_totp)\.so' /etc/pam.d/login
+    awk '$1 == "auth" { o = ($3 == "pam_unix.so" && / use_first_pass( |$)/) ? " use_first_pass" : "";
+    o = ($3 ~ /pam_cloison_totp/ && / console( |$)/) ? " console" : o; printf "%s %s%s;", $2, $3, o }'
+    /etc/pam.d/login
   when: cloison_totp_console | bool
   register: totp_login_check
   changed_when: false
-  failed_when: totp_login_check.stdout | trim != '2'
+  failed_when: >-
+    totp_login_check.stdout !=
+    'optional /usr/local/lib/security/pam_cloison_passphrase.so;'
+    ~ 'required pam_unix.so use_first_pass;'
+    ~ 'required /usr/local/lib/security/pam_cloison_totp.so console;'

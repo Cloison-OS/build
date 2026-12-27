@@ -2,6 +2,9 @@
 # l'API). Même contenu que cloison_authd/cloison-api.pam (dépôt helpers), avec le chemin
 # absolu du module installé par le rôle totp. Phrase de passe puis second facteur (TOTP
 # ou code de secours), tous deux requis : un refus ne dit pas lequel a échoué.
-auth		required	pam_unix.so		no_warn
+# En tête, pam_cloison_passphrase (phrase B29 avec ou sans ses espaces, ne décide jamais),
+# installé par le rôle totp ; pam_unix ne redemande pas la phrase (use_first_pass).
+auth		optional	/usr/local/lib/security/pam_cloison_passphrase.so
+auth		required	pam_unix.so		no_warn use_first_pass
 auth		required	/usr/local/lib/security/pam_cloison_totp.so
 account		required	pam_unix.so
