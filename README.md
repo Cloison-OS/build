@@ -28,17 +28,29 @@ Pré-version de banc, **non publiée** : rien n'est mis en ligne avant validatio
    | `SHA256SUMS`, `SHA256SUMS.p7s` | empreintes des images et du manifeste, et leur **signature** (CMS détaché, ECDSA P-384, SHA-384) |
    | `CloisonOS-Flex-<version>-amd64-build.log`, `-serial.log` | journal de construction et console de la VM, conservés avec l'image (hors `SHA256SUMS`) |
 
-3. **Signature hors ligne** par le porteur, même procédure que les versions du client Windows : `sh scripts/sign-image.sh <répertoire> <certificat.crt> <clé.key>`. La phrase de passe est demandée, ou lue selon `SIGN_PASSIN` (syntaxe `-passin` d'OpenSSL, par exemple `fd:3`), pour ne jamais l'écrire sur disque. Le script vérifie le certificat contre l'empreinte épinglée ci-dessous, puis `SHA256SUMS`, signe, et vérifie la signature et le certificat qu'elle contient. La clé ne passe jamais par la CI ni par le banc.
+3. **Signature hors ligne** par le porteur (`scripts/sign-image.sh`), avec l'une de deux YubiKey 5 au format NFC. Chacune a sa propre clé privée ECDSA P-384, générée dedans ([ADR-0042](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0042-release-signing.md)). La clé ne passe ni par la CI, ni par le banc.
 
-Empreinte du certificat de signature des versions : `4ac7fc9e53d63ca974d947beb8974cf8f2c9c095b47dbda92881389b35cb75b6`
+**Aucune image n'est encore signée** : les deux certificats seront créés à la réception des YubiKey, et leurs empreintes publiées ici, une ligne chacune. D'ici là, le script refuse de signer comme de vérifier une signature.
 
-C'est le certificat des versions du client Windows (`signature/cloisonos-release-signing.crt` du dépôt `client-windows`) : ECDSA P-384, auto-signé, usage signature seulement.
+### Signer une image
+Trois étapes, pour que la YubiKey ne serve que sur une machine hors réseau :
+
+1. **Poste habituel** : `sh scripts/sign-image.sh verify <répertoire>` compare les fichiers à `SHA256SUMS`, affiche l'empreinte de `SHA256SUMS` et signale que la signature manque (code 3).
+2. **Machine hors réseau** : `SHA256SUMS` y est copié seul, avec ce dépôt et le certificat. Comparer l'empreinte affichée à celle de l'étape 1 avant de saisir le code PIN.
+
+   ```sh
+   export PKCS11_PROVIDER_MODULE=/usr/lib/x86_64-linux-gnu/libykcs11.so
+   sh scripts/sign-image.sh sign <répertoire> <certificat.crt> 'pkcs11:id=%02;type=private'
+   ```
+
+   Paquets nécessaires sous Debian ou Ubuntu : `openssl` (3.x), `pkcs11-provider`, `ykcs11`. `%02` désigne l'emplacement PIV 9c.
+3. **Poste habituel** : recopier `SHA256SUMS.p7s` à côté de l'image, puis relancer `verify`.
 
 **Vérifier une image** avant de l'utiliser (OpenSSL), dans le répertoire des fichiers :
 
 ```sh
 openssl cms -verify -binary -inform DER -in SHA256SUMS.p7s -content SHA256SUMS -noverify -out /dev/null
-openssl pkcs7 -inform DER -in SHA256SUMS.p7s -print_certs | openssl x509 -outform DER | sha256sum   # = empreinte ci-dessus
+openssl pkcs7 -inform DER -in SHA256SUMS.p7s -print_certs | openssl x509 -outform DER | sha256sum   # = l'une des empreintes publiées
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 

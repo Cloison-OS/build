@@ -104,4 +104,4 @@ echo "== SHA256SUMS"
 	sha256sum -c --quiet SHA256SUMS
 	sed 's/^/   /' SHA256SUMS
 )
-echo "== Export terminé : $OUT (non signé ; signature : sh scripts/sign-image.sh $OUT <certificat.crt> <clé.key>)"
+echo "== Export terminé : $OUT (non signé ; signature : README, « Signature hors ligne »)"
