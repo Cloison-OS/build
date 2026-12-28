@@ -1,4 +1,12 @@
 ---
+- name: Réglages de la route d'état (valeurs fermées)
+  ansible.builtin.assert:
+    that:
+      - cloison_api_status_unhealthy_code | int in [200, 503]
+      - cloison_api_status_public is boolean
+    fail_msg: "cloison_api_status_unhealthy_code : 503 ou 200 ; cloison_api_status_public : true ou false."
+    quiet: true
+
 - name: Binaires compilés présents (playbooks/helpers.yml)
   ansible.builtin.stat:
     path: "{{ cloison_artifacts_dir }}/{{ item }}"
