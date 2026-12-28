@@ -1,6 +1,8 @@
 # Géré par Ansible (rôle ntp, ADR-0030) : NTS obligatoire, aucune source NTP non authentifiée.
 [observability]
 log-level = "info"
+# Aussi lu par cloison-apid (option -ntp-socket, même chemin par défaut) : un démon arrêté se voit
+# dans la route d'état (cloisonos#57). Droits par défaut de ntpd-rs : lecture ouverte à tous.
 observation-path = "/var/run/ntpd-rs/observe"
 {% for server in cloison_ntp_nts_servers %}
 
