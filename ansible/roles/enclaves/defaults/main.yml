@@ -1,0 +1,85 @@
+---
+# Enclaves par défaut (ADR-0025, révision du 2026-12-28, A46) : jails VNET mgmt et edge, créées
+# au démarrage par cloison-enclave (dépôt cloisonos), avant tout réseau. L'hôte (system) n'a plus
+# d'interface. Binaire compilé par playbooks/helpers.yml.
+#
+# Vrai : l'image démarre avec ses Enclaves (bascule faite par le rôle finalize, donc au premier
+# démarrage de l'image). Faux (banc) : l'hôte garde son réseau et SSH.
+cloison_enclaves_enable: true
+
+# Essai pendant la préparation : les Enclaves sont créées pour de bon, une seule interface donnée
+# à mgmt, leurs services démarrés et contrôlés, puis tout est défait. Interface libre de la VM,
+# jamais celle qui porte SSH. Vide : pas d'essai.
+cloison_enclaves_trial_interface: ""
+
+# Racines minimales des jails : construites par cloison_enclaves_roots_tool, montées en lecture
+# seule par cloison-enclave (-roots).
+cloison_enclaves_roots: /usr/local/share/cloison/enclaves
+cloison_enclaves_roots_tool: /usr/local/libexec/cloison-enclave-roots
+# Fichiers propres à une Enclave, qui ne viennent pas d'un paquet (rôles dns et ntp) : <rép.>/mgmt.
+cloison_enclaves_conf_dir: /usr/local/etc/cloison/enclaves
+
+# Liste fermée : rien d'autre n'entre dans une racine, hors bibliothèques de ces exécutables
+# (éditeur de liens dynamiques). Chemins de l'hôte, repris tels quels.
+cloison_enclaves_files_common:
+  - /libexec/ld-elf.so.1
+  - /sbin/pfctl
+  - /sbin/ifconfig
+  - /sbin/route
+  - /sbin/dhclient
+  - /sbin/dhclient-script
+  # dhclient-script : interpréteur et commandes.
+  - /bin/sh
+  - /bin/hostname
+  - /bin/rm
+  - /bin/sleep
+  - /etc/services
+  - /etc/protocols
+  - /etc/pf.os
+cloison_enclaves_files_mgmt:
+  - /usr/sbin/local-unbound
+  - /usr/local/bin/ntp-daemon
+# Arborescences : autorités de certification publiques (DNS over TLS, NTS).
+cloison_enclaves_trees_mgmt:
+  - /etc/ssl/cert.pem
+  - /etc/ssl/certs
+  - /usr/share/certs/trusted
+# Points de montage et répertoires vides.
+cloison_enclaves_dirs_common: [dev, var/run, var/empty]
+cloison_enclaves_dirs_mgmt: [var/db/unbound]
+# Comptes de chaque racine (uid et gid de l'hôte, aucun mot de passe). pf filtre les flux de mgmt
+# sur les uid d'unbound et de ntpd (cloison-enclave) : ils sont imposés.
+cloison_enclaves_accounts_common: [root, nobody, _dhcp]
+cloison_enclaves_accounts_mgmt: [unbound, ntpd]
+cloison_enclaves_uids: { unbound: 59, ntpd: 123 }
+cloison_enclaves_groups_common: [wheel, nogroup, nobody, _dhcp]
+cloison_enclaves_groups_mgmt: [unbound, ntpd]
+
+# Modules chargés par le chargeur : securelevel 1 interdit de les charger ensuite. mac_ntpd est
+# posé par le rôle ntp ; tmpfs est compris dans le noyau GENERIC (contrôlé).
+cloison_enclaves_modules: [pf, if_epair, nullfs]
+
+# Ancres DNSSEC, chemins de la jail mgmt : modèle en lecture seule dans sa racine (rôle dns), copié
+# par unbound au premier démarrage, puis tenu à jour (RFC 5011). Dans l'hôte, le répertoire
+# (cloison_enclaves_anchors_dir) est créé par cloison-enclave : root 0700, puis data, à unbound.
+cloison_enclaves_anchor_seed: /etc/unbound/root.key
+cloison_enclaves_anchor: /var/db/unbound/root.key
+cloison_enclaves_anchors_dir: /var/db/cloison-unbound
+
+cloison_enclaves_run_dir: /var/run/cloison
+cloison_enclaves_dns_socket: "{{ cloison_enclaves_run_dir }}/dns.sock"
+# Lanceur du démon de temps : expose le socket de devd avant chaque démarrage.
+cloison_enclaves_ntp_launcher: /usr/local/libexec/cloison-ntp
+# Configuration du démon de temps, vue de mgmt (posée par le rôle ntp).
+cloison_enclaves_ntp_conf: /usr/local/etc/ntpd-rs/ntp.toml
+# Relais DNS : mêmes comptes que le rôle api.
+cloison_api_user: cloisonapi
+cloison_relay_user: cloisonrelay
+cloison_relay_port: 443
+# Services de system relancés quand les adresses d'administration changent (refresh, cron).
+cloison_enclaves_restart_services: [cloison_secretd, cloison_apid, cloison_relayd]
+# Services qui vivent dans mgmt, dans l'ordre de démarrage : arrêtés avant un down, relancés après
+# un up (hors démarrage de l'appliance, où rc les lance lui-même).
+cloison_enclaves_services: [cloison_unbound, cloison_ntp, cloison_dnsrelay, cloison_relayd]
+# Délai, en secondes, avant que daemon(8) relance un démon arrêté.
+cloison_enclaves_restart_delay: 5

@@ -118,20 +118,30 @@ rc_log()
 	_cs_bar "$_cs_i" "Starting ${_cs_n}..."
 }
 
+# _cs_addrs [-j jail] : ajoute à _cs_a les adresses IPv4 de chaque interface.
+_cs_addrs()
+{
+	for _cs_if in $(/sbin/ifconfig "$@" -l); do
+		case $_cs_if in
+		lo*|epair*|pflog*|pfsync*|enc*) continue ;;
+		esac
+		for _cs_ip in $(/sbin/ifconfig "$@" "$_cs_if" inet 2>/dev/null | /usr/bin/awk '$1 == "inet" { print $2 }'); do
+			_cs_a="${_cs_a:+$_cs_a   }${_cs_if} ${_cs_ip}"
+		done
+	done
+}
+
 # Appelée par /etc/rc après le dernier script : écran final compact (logo, état,
 # adresses) laissant place à la bannière et à l'invite de getty sans défilement.
 run_rc_scripts_final()
 {
 	[ "$_cs_state" = on ] || return 0
 	_cs_a=
-	for _cs_if in $(/sbin/ifconfig -l); do
-		case $_cs_if in
-		lo*|pflog*|pfsync*|enc*) continue ;;
-		esac
-		for _cs_ip in $(/sbin/ifconfig "$_cs_if" inet 2>/dev/null | /usr/bin/awk '$1 == "inet" { print $2 }'); do
-			_cs_a="${_cs_a:+$_cs_a   }${_cs_if} ${_cs_ip}"
-		done
+	# Interfaces des Enclaves (jails edge et mgmt), hors lien interne ; celles de l'hôte sans elles.
+	for _cs_j in edge mgmt; do
+		/usr/sbin/jls -j "$_cs_j" jid >/dev/null 2>&1 && _cs_addrs -j "$_cs_j"
 	done
+	[ -n "$_cs_a" ] || _cs_addrs
 	_cs_frame 1
 	_cs_center 15 "{{ cloison_product }} {{ cloison_flavor }} {{ cloison_version }} is ready." 1
 	_cs_center 16 "$(/bin/hostname)   ${_cs_a:-no IPv4 address}" 0

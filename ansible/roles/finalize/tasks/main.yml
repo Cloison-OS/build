@@ -165,6 +165,11 @@
   ansible.builtin.import_tasks: generalize.yml
   when: cloison_image_generalize | bool
 
+# Après l'arrêt de cron (généralisation), qui relèverait sinon l'état des Enclaves.
+- name: Basculer l'image sur les Enclaves (build#27)
+  ansible.builtin.import_tasks: enclaves.yml
+  when: cloison_enclaves_enable | bool
+
 # En dernier : la session Ansible en cours (connexion multiplexée) survit au retrait,
 # le démon encore en mémoire disparaît à l'arrêt de la VM avant la capture de l'image.
 - name: Retirer SSH de l'image (ADR-0029)

@@ -1,12 +1,26 @@
-# Géré par Ansible (rôle init, cloisonos#8). Lu par dhclient-script avant toute configuration.
+# Géré par Ansible (rôle init, cloisonos#8). Lu par dhclient-script avant toute configuration,
+# dans l'hôte seulement : dans les jails, cloison-enclave donne son propre script à dhclient.
 #
-# Sur l'interface d'administration (Enclave mgmt), un bail hors des plages privées est
-# refusé : l'adresse n'est pas configurée et l'événement est journalisé (ADR-0025 § 2, B13).
-# cloison-init connaît l'attribution des interfaces ; s'il ne répond pas, le bail est refusé.
-case "$reason" in
-BOUND|RENEW|REBIND|REBOOT|TIMEOUT)
-	if ! /usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} lease-check "$interface" "$new_ip_address"; then
-		exit_status=1
-	fi
-	;;
-esac
+# Avec les Enclaves, l'hôte n'a pas de réseau : tout bail y est refusé, quoi qui ait lancé dhclient
+# (netif, devd), et l'interface est désactivée (ADR-0025, révision du 2026-12-28).
+#
+# Sans Enclaves (banc, préparation) : sur l'interface d'administration, un bail hors des plages
+# privées est refusé, l'adresse n'est pas configurée et l'événement est journalisé (ADR-0025 § 2,
+# B13). cloison-init connaît l'attribution des interfaces ; s'il ne répond pas, le bail est refusé.
+if [ "$(/usr/sbin/sysrc -n cloison_enclave_enable 2>/dev/null)" = YES ]; then
+	case "$reason" in
+	PREINIT|BOUND|RENEW|REBIND|REBOOT|TIMEOUT)
+		/usr/bin/logger -t cloison-init -p auth.warning "event=network.host.refused level=alert interface=$interface reason=enclaves"
+		/sbin/ifconfig "$interface" down
+		exit 1
+		;;
+	esac
+else
+	case "$reason" in
+	BOUND|RENEW|REBIND|REBOOT|TIMEOUT)
+		if ! /usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} lease-check "$interface" "$new_ip_address"; then
+			exit_status=1
+		fi
+		;;
+	esac
+fi

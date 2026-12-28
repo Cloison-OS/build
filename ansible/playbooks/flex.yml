@@ -14,7 +14,8 @@
   roles:
     - rebranding
     - hardening
-    # DNS de la plateforme : local-unbound, DNS over TLS seulement (ADR-0031).
+    # DNS de la plateforme : local-unbound, DNS over TLS seulement (ADR-0031). Avec le rôle ntp,
+    # fichiers de la jail mgmt ; les démons sont lancés par le rôle enclaves.
     - dns
     # Heure : ntpd-rs, NTS obligatoire (ADR-0030) ; le TOTP console en dépend.
     - ntp
@@ -26,6 +27,8 @@
     - api
     # Initialisation compatible cloud-init, sans interpréteur : cloison-init (ADR-0014, cloisonos#8).
     - init
+    # Jails mgmt et edge : racines minimales, scripts rc, essai (ADR-0025, build#27).
+    - enclaves
     # TOTP en SSH : banc uniquement, l'image n'a pas de SSH (ADR-0029).
     - role: ssh_totp
       when: cloison_image_keep_sshd | default(false) | bool

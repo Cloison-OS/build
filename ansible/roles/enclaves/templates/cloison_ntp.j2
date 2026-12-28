@@ -1,0 +1,32 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, build#15).
+#
+# PROVIDE: cloison_ntp
+# REQUIRE: cloison_enclave NETWORKING devd syslogd
+# BEFORE: LOGIN
+# KEYWORD: nojail shutdown
+#
+# Heure de la plateforme (ADR-0030) : ntpd-rs, dans la jail mgmt, sous l'utilisateur ntpd
+# (mac_ntpd). Lancé par l'hôte : daemon(8) le supervise et envoie son journal au syslog de l'hôte,
+# par un tube, sans réseau. Le script du paquet (ntp_daemon) porte nojail et reste désactivé.
+
+. /etc/rc.subr
+
+name="cloison_ntp"
+desc="Démon de temps de la plateforme (jail mgmt)"
+rcvar="cloison_ntp_enable"
+load_rc_config $name
+: ${cloison_ntp_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -s info -l daemon -T cloison-ntp -r -R {{ cloison_enclaves_restart_delay }} -P ${pidfile} {{ cloison_enclaves_ntp_launcher }}"
+start_precmd="${name}_prestart"
+
+cloison_ntp_prestart()
+{
+	jls -j mgmt jid >/dev/null 2>&1 || { warn "Enclave mgmt absente : non démarré"; return 1; }
+}
+
+run_rc_command "$1"

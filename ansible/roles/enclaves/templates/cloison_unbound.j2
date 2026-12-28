@@ -1,0 +1,41 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, build#15).
+#
+# PROVIDE: cloison_unbound
+# REQUIRE: cloison_enclave NETWORKING syslogd
+# BEFORE: LOGIN
+# KEYWORD: nojail shutdown
+#
+# Résolveur de la plateforme (ADR-0031) : local-unbound de la base, dans la jail mgmt, DNS over TLS
+# seulement. Lancé par l'hôte : daemon(8) le supervise et envoie son journal au syslog de l'hôte,
+# par un tube, sans réseau. Il démarre en root pour le port 53, puis passe sous unbound.
+#
+# Ancres DNSSEC : unbound les tient à jour (RFC 5011) dans un répertoire de l'hôte monté dans mgmt.
+# La jail peut y écrire : l'hôte n'y lit et n'y écrit donc rien. Absentes (premier démarrage), elles
+# sont copiées dans la jail, sous unbound, depuis le modèle en lecture seule de sa racine.
+
+. /etc/rc.subr
+
+name="cloison_unbound"
+desc="Résolveur DNS de la plateforme (jail mgmt)"
+rcvar="cloison_unbound_enable"
+load_rc_config $name
+: ${cloison_unbound_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -s info -l daemon -T cloison-unbound -r -R {{ cloison_enclaves_restart_delay }} -P ${pidfile} /usr/sbin/jexec mgmt /usr/sbin/local-unbound -d -c /etc/unbound/unbound.conf"
+start_precmd="${name}_prestart"
+
+cloison_unbound_prestart()
+{
+	jls -j mgmt jid >/dev/null 2>&1 || { warn "Enclave mgmt absente : non démarré"; return 1; }
+	# Commandes internes de sh seulement : la racine de mgmt n'a pas cat(1).
+	jexec -U unbound mgmt /bin/sh -c '
+		[ -s {{ cloison_enclaves_anchor }} ] && exit 0
+		while read -r l; do echo "$l"; done < {{ cloison_enclaves_anchor_seed }} > {{ cloison_enclaves_anchor }}' ||
+		warn "ancres DNSSEC non posées : résolution DNS indisponible"
+}
+
+run_rc_command "$1"

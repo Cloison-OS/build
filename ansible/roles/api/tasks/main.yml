@@ -149,12 +149,29 @@
   loop: [cloison_authd, cloison_secretd, cloison_apid, cloison_relayd]
   notify: "Redémarrer {{ item }}"
 
-- name: Activer et démarrer cloison_authd, cloison_secretd, cloison_apid puis cloison_relayd
+- name: Activer et démarrer cloison_authd, cloison_secretd, puis cloison_apid
   ansible.builtin.service:
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: [cloison_authd, cloison_secretd, cloison_apid, cloison_relayd]
+  loop: [cloison_authd, cloison_secretd, cloison_apid]
+
+# Image : le relais vit dans mgmt. Il est activé par la bascule (rôle finalize), et contrôlé avant
+# elle par l'essai des Enclaves (rôle enclaves).
+- name: Relais dans l'hôte (banc, sans Enclaves)
+  when: not (cloison_enclaves_enable | bool)
+  block:
+    - name: Relais sur l'interface d'administration de l'hôte
+      community.general.sysrc:
+        name: cloison_relayd_listen
+        value: "-interface {{ cloison_mgmt_interface }}"
+      notify: Redémarrer cloison_relayd
+
+    - name: Activer et démarrer cloison_relayd
+      ansible.builtin.service:
+        name: cloison_relayd
+        enabled: true
+        state: started
 
 - name: Appliquer les redémarrages en attente avant les contrôles
   ansible.builtin.meta: flush_handlers
@@ -197,30 +214,34 @@
   ansible.builtin.command: pgrep -U {{ cloison_api_user }} -x cloison-apid
   changed_when: false
 
-- name: Contrôle - cloison-relayd tourne sous son utilisateur, pas root
-  ansible.builtin.command: pgrep -U {{ cloison_relay_user }} -x cloison-relayd
-  changed_when: false
-
-- name: Contrôle - relais à l'écoute sur le port d'administration
-  ansible.builtin.wait_for:
-    port: "{{ cloison_relay_port }}"
-    host: "{{ ansible_facts[cloison_mgmt_interface]['ipv4'][0]['address'] }}"
-    timeout: 30
-
-# Par le relais, comme un client : la chaîne est vérifiée depuis la racine de l'appliance, et
-# le nom sur l'adresse d'administration (la CLI n'a pas à donner un autre nom de serveur).
-- name: Contrôle - certificat de l'API vérifié sur l'adresse d'administration
-  ansible.builtin.shell: |
-    set -eu -o pipefail
-    openssl s_client -connect {{ api_mgmt_address }}:{{ cloison_relay_port }} \
-      -CAfile {{ cloison_api_db_dir }}/root.crt -verify_return_error -verify_ip {{ api_mgmt_address }} \
-      </dev/null 2>&1 | grep -q 'Verify return code: 0 (ok)'
-  args:
-    executable: /bin/sh
+- name: Contrôles du relais dans l'hôte (banc, sans Enclaves)
+  when: not (cloison_enclaves_enable | bool)
   vars:
     api_mgmt_address: "{{ ansible_facts[cloison_mgmt_interface]['ipv4'][0]['address'] }}"
-  register: api_cert_check
-  changed_when: false
-  retries: 5
-  delay: 3
-  until: api_cert_check.rc == 0
+  block:
+    - name: Contrôle - cloison-relayd tourne sous son utilisateur, pas root
+      ansible.builtin.command: pgrep -U {{ cloison_relay_user }} -x cloison-relayd
+      changed_when: false
+
+    - name: Contrôle - relais à l'écoute sur le port d'administration
+      ansible.builtin.wait_for:
+        port: "{{ cloison_relay_port }}"
+        host: "{{ api_mgmt_address }}"
+        timeout: 30
+
+    # Par le relais, comme un client : la chaîne est vérifiée depuis la racine de l'appliance, et
+    # le nom sur la première adresse déclarée par l'inventaire du banc.
+    - name: Contrôle - certificat de l'API vérifié à travers le relais
+      ansible.builtin.shell: |
+        set -eu -o pipefail
+        openssl s_client -connect {{ api_mgmt_address }}:{{ cloison_relay_port }} \
+          -CAfile {{ cloison_api_db_dir }}/root.crt -verify_return_error \
+          -verify_ip {{ cloison_api_cert_hosts | first }} \
+          </dev/null 2>&1 | grep -q 'Verify return code: 0 (ok)'
+      args:
+        executable: /bin/sh
+      register: api_cert_check
+      changed_when: false
+      retries: 5
+      delay: 3
+      until: api_cert_check.rc == 0

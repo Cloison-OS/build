@@ -7,9 +7,13 @@ cloison_api_uid: 600
 cloison_api_admin_group: cloison-admin
 cloison_api_admin_gid: 601
 # Sockets : cloison-authd dans /var/run/cloison (root) ; l'API dans son propre répertoire,
-# seul monté dans mgmt à terme (ADR-0025 § 5).
+# seul monté dans la jail mgmt (ADR-0025 § 5).
 cloison_api_run_dir: /var/run/cloison
 cloison_api_socket_dir: /var/run/cloison/api
+# Sondes de la route d'état : relais DNS et socket d'observation du démon de temps, tous deux dans
+# mgmt (rôle enclaves).
+cloison_api_dns_server: unix:/var/run/cloison/dns.sock
+cloison_api_ntp_socket: /var/run/cloison/ntp/observe
 # Répertoire d'état de l'API (-data, 0700, à l'utilisateur de l'API) : racine publique root.crt
 # seulement, écrite au premier démarrage. Aucun secret. /var/db/cloison reste root 0700.
 cloison_api_db_dir: /var/db/cloison-api
@@ -29,12 +33,14 @@ cloison_secretd_restart_delay: 5
 # comprises dans les plages compilées (ADR-0032) ; seul membre du groupe du socket de l'API.
 cloison_relay_user: cloisonrelay
 cloison_relay_uid: 602
-# Interface d'administration : rang 1 (ADR-0025 ; vtnet1 sur le banc).
+# Faux (banc) : ni Enclave ni bascule, le relais écoute dans l'hôte, sur cloison_mgmt_interface
+# (rang 1, vtnet1). Vrai (image) : il entre dans la jail mgmt (rôle enclaves).
+cloison_enclaves_enable: true
 cloison_mgmt_interface: vtnet1
 cloison_relay_port: 443
 # Noms, adresses et plages ajoutés au certificat de l'API et aux contraintes de noms de son
-# autorité (-hosts). Le nom d'hôte et les adresses de l'interface d'administration y sont
-# toujours, relevés à chaque démarrage par le script rc.
+# autorité (-hosts). Le nom d'hôte y est toujours ; les adresses d'administration de mgmt aussi,
+# lues par cloison-secretd dans l'état des Enclaves.
 cloison_api_cert_hosts: []
 # Route d'état publique (GET /api/v0/status, A38.2, cloisonos#57), valeurs fermées :
 #   status.unhealthy_code : code HTTP d'un état unhealthy, 503, ou 200 quand une passerelle

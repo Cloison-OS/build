@@ -11,6 +11,11 @@ cloison_image_keep_sshd: false
 # valeur par défaut du rôle, que le réglage repris du banc désactive.
 cloison_image_generalize: true
 
+# Enclaves mgmt et edge (ADR-0025, build#27), activées au premier démarrage de l'image. Pendant la
+# préparation, elles sont essayées sur vtnet0 (rang 0), que n'emprunte pas SSH (vtnet1).
+cloison_enclaves_enable: true
+cloison_enclaves_trial_interface: vtnet0
+
 # Pas de nom propre au banc dans le certificat de l'API. Il est de toute façon effacé par
 # finalize avec l'autorité de la préparation, puis recréé au premier démarrage de l'instance.
 cloison_api_cert_hosts: []

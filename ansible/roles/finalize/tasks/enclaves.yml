@@ -1,0 +1,69 @@
+---
+# Bascule de l'image sur les Enclaves (ADR-0025, build#27), sans Python (module raw). Rien ne change
+# pour la VM en cours : rc.conf n'est relu qu'au démarrage suivant, le premier de l'image. Les
+# Enclaves elles-mêmes ont été essayées par le rôle enclaves.
+- name: Bascule - services des Enclaves activés, hôte sans réseau
+  ansible.builtin.raw: |
+    fail() { echo "BASCULE SUR LES ENCLAVES : $*"; exit 1; }
+    umask 022
+    # Interfaces déclarées dans rc.conf par la préparation ou l’image officielle : retirées.
+    for v in $(sysrc -f /etc/rc.conf -aN | grep -E '^(ifconfig_|ipv6_|static_routes|route_|cloned_interfaces)' || true); do
+      sysrc -f /etc/rc.conf -x "$v" >/dev/null || fail "$v"
+    done
+    {% for k, v in cloison_enclaves_rc.items() %}
+    sysrc -f /etc/rc.conf {{ k }}="{{ v }}" >/dev/null || fail "{{ k }}"
+    {% endfor %}
+    cat > /etc/resolvconf.conf <<'CLOISON_EOF' || fail "resolvconf.conf"
+    {{ lookup('ansible.builtin.template', 'resolvconf.conf.j2') }}
+    CLOISON_EOF
+    cat > /etc/resolv.conf <<'CLOISON_EOF' || fail "resolv.conf"
+    {{ lookup('ansible.builtin.template', 'resolv.conf.j2') }}
+    CLOISON_EOF
+    chown root:wheel /etc/resolv.conf /etc/resolvconf.conf && chmod 0644 /etc/resolv.conf /etc/resolvconf.conf || fail "droits"
+    echo "Enclaves activées au premier démarrage de l'image"
+  register: cloison_enclaves_switch
+  changed_when: true
+
+- name: Bascule - contrôle (bloquant)
+  ansible.builtin.raw: |
+    left=""
+    {% for k, v in cloison_enclaves_rc.items() %}
+    [ "$(sysrc -f /etc/rc.conf -n {{ k }} 2>/dev/null)" = "{{ v }}" ] || left="$left rc.conf:{{ k }}"
+    {% endfor %}
+    for m in {{ cloison_enclaves_loader_modules | join(' ') }}; do
+      grep -qx "${m}_load=\"YES\"" /boot/loader.conf || left="$left loader.conf:$m"
+      [ -f "/boot/kernel/$m.ko" ] || left="$left module-absent:$m"
+    done
+    # Racines refaites à part et comparées : elles suivent les paquets de l’image, après tous les
+    # retraits de finalize.
+    {{ cloison_enclaves_roots_tool }} check || left="$left racines"
+    # Rien de l’essai ne reste.
+    [ -z "$(jls name)" ] || left="$left jails:$(jls name | xargs)"
+    mount -p | awk '{ print $2 }' | grep -q '^{{ cloison_enclaves_run_dir }}/' && left="$left montages"
+    for f in {{ cloison_init_state_dir }}/interfaces.json {{ cloison_init_state_dir }}/enclave-ids.json; do
+      [ -e "$f" ] && left="$left état:$f"
+    done
+    # Aucun port ouvert dans l’hôte, hors sshd, retiré à la tâche suivante.
+    ports=$(sockstat -qw -46l | awk '$2 !~ /^sshd/ { print $1 ":" $2 ":" $5 ":" $6 }' | sort -u | xargs)
+    [ -z "$ports" ] || left="$left ports:$ports"
+    # Avec la configuration de l’image, rien ne réactive une interface rendue à l’hôte : ni netif, ni
+    # dhclient par rc, ni ce que devd lance, ni un dhclient lancé à la main (crochet du rôle init).
+    i='{{ cloison_enclaves_trial_interface }}'
+    if [ -n "$i" ]; then
+      ifconfig "$i" down
+      active() { ifconfig "$i" | grep -Eq '<UP|inet'; }
+      active && left="$left $i-active-avant"
+      for c in "service netif quietstart $i" "service dhclient quietstart $i" "timeout 20 dhclient $i"; do
+        $c >/dev/null 2>&1
+        active && { left="$left réactivée:$(echo $c | tr ' ' _)"; ifconfig "$i" down; }
+      done
+      pgrep -f "dhclient: $i" >/dev/null && left="$left dhclient-$i"
+    fi
+    if [ -n "$left" ]; then echo "BASCULE SUR LES ENCLAVES INCOMPLÈTE :$left"; exit 1; fi
+    echo "Enclaves prêtes : racines à jour, aucun port ni interface active dans l'hôte${i:+ (contrôlé sur $i)}"
+  register: cloison_enclaves_check
+  changed_when: false
+
+- name: Bascule - résultat
+  ansible.builtin.debug:
+    msg: "{{ cloison_enclaves_switch.stdout_lines + cloison_enclaves_check.stdout_lines }}"

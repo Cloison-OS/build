@@ -2,14 +2,17 @@
 # Géré par Ansible (rôle init, cloisonos#8).
 #
 # PROVIDE: cloison_init
-# REQUIRE: FILESYSTEMS devmatch
+# REQUIRE: FILESYSTEMS cleanvar devmatch
 # BEFORE: hostname netif
 # KEYWORD: nojail
 #
 # cloison-init, étape locale : avant le réseau. Lit le datasource sans réseau (NoCloud ou
-# ConfigDrive), rattache les interfaces aux Enclaves, écrit la configuration réseau et le nom
-# de l'hôte dans /etc/rc.conf.d, que hostname et netif lisent ensuite. À chaque démarrage, mais
-# n'agit qu'une fois par instance.
+# ConfigDrive), rattache les interfaces aux Enclaves et écrit le nom de l'hôte dans /etc/rc.conf.d,
+# que hostname lit ensuite. À chaque démarrage, mais n'agit qu'une fois par instance.
+#
+# Avec les Enclaves (cloison_enclave_enable) : l'adressage va dans l'attribution, que
+# cloison-enclave applique dans les jails, et l'hôte ne reçoit aucun réseau. Sans elles (banc,
+# préparation) : le réseau de l'hôte est écrit dans /etc/rc.conf.d, que netif lit ensuite.
 
 . /etc/rc.subr
 
@@ -24,10 +27,15 @@ stop_cmd=":"
 
 cloison_init_start()
 {
+	local enclaves=""
+
+	load_rc_config cloison_enclave
+	: ${cloison_enclave_enable:="NO"}
+	checkyesno cloison_enclave_enable && enclaves="-enclaves"
 	# Un refus est journalisé et affiché. Il n'arrête pas le démarrage : ce qui est refusé
 	# n'est pas configuré, et la console reste le recours.
 	/usr/local/sbin/cloison-init -state {{ cloison_init_state_dir }} -flavor {{ cloison_flavor_file }} \
-		-output {{ cloison_init_output_log }} local ||
+		-output {{ cloison_init_output_log }} $enclaves local ||
 		warn "initialisation refusée ou incomplète : journal d'audit dans auth.log après le démarrage"
 }
 
