@@ -77,22 +77,24 @@
   register: cloison_init_reset
   changed_when: "'remis' in cloison_init_reset.stdout"
 
-# Généralisation de la mini-PKI (ADR-0026). L'API est arrêtée d'abord : en marche, elle garde
-# l'autorité en mémoire et récrirait son état. Rien ne la relance ensuite dans ce playbook
-# (finalize est le dernier rôle) : elle redémarre au démarrage suivant, et crée alors une
-# autorité propre à l'instance.
-- name: Arrêter l'API et effacer l'autorité créée pendant la préparation
+# Généralisation de la mini-PKI (ADR-0026). L'API et cloison-secretd sont arrêtés d'abord : en
+# marche, le second garde l'autorité en mémoire et récrirait son état. Rien ne les relance ensuite
+# dans ce playbook (finalize est le dernier rôle) : ils redémarrent au démarrage suivant, et
+# cloison-secretd crée alors une autorité propre à l'instance.
+- name: Arrêter l'API et cloison-secretd, effacer l'autorité créée pendant la préparation
   ansible.builtin.raw: |
     set -e
     changed=0
-    if [ -x /usr/local/etc/rc.d/cloison_apid ] && service cloison_apid status >/dev/null 2>&1; then
-      service cloison_apid stop >/dev/null
-      changed=1
-    fi
+    for s in cloison_apid cloison_secretd; do
+      if [ -x "/usr/local/etc/rc.d/$s" ] && service "$s" status >/dev/null 2>&1; then
+        service "$s" stop >/dev/null
+        changed=1
+      fi
+    done
     n=0
-    while pgrep -x cloison-apid >/dev/null; do
+    while pgrep -x 'cloison-(apid|secretd)' >/dev/null; do
       n=$((n + 1))
-      if [ "$n" -gt 20 ]; then echo "CLOISON-APID TOURNE ENCORE"; exit 1; fi
+      if [ "$n" -gt 20 ]; then echo "CLOISON-APID OU CLOISON-SECRETD TOURNE ENCORE"; exit 1; fi
       sleep 1
     done
     for d in {{ cloison_api_state_dirs | join(' ') }}; do
@@ -104,7 +106,7 @@
         changed=1
       fi
     done
-    [ "$changed" = 1 ] && echo "API arrêtée, autorité de la préparation effacée" || echo "aucune autorité dans l'image"
+    [ "$changed" = 1 ] && echo "API et cloison-secretd arrêtés, autorité de la préparation effacée" || echo "aucune autorité dans l'image"
   register: cloison_pki_reset
   changed_when: "'autorité de la préparation effacée' in cloison_pki_reset.stdout"
 
@@ -141,11 +143,11 @@
   ansible.builtin.debug:
     msg: "{{ cloison_interp_check.stdout_lines }}"
 
-# Après le dernier démarrage de l'API pendant la préparation, et juste avant le retrait de SSH.
+# Après le dernier démarrage de l'API et de cloison-secretd pendant la préparation, et juste avant le retrait de SSH.
 - name: Contrôler l'absence de clé et de racine de l'autorité (bloquant)
   ansible.builtin.raw: |
     left=""
-    pgrep -x cloison-apid >/dev/null && left="$left processus:cloison-apid"
+    pgrep -x 'cloison-(apid|secretd)' >/dev/null && left="$left processus:cloison-apid-ou-secretd"
     for d in {{ cloison_api_state_dirs | join(' ') }}; do
       [ -d "$d" ] && [ -n "$(find "$d" -mindepth 1 -print -quit)" ] && left="$left $d"
     done

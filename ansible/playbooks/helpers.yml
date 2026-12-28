@@ -63,7 +63,7 @@
     go_cmd: go127
     # cloison-init (agent lancé par rc) et cloison-console (lancé par init à la place de getty)
     # ne sont pas des démons, mais se compilent de la même façon.
-    go_daemons: [cloison-apid, cloison-relayd, cloison-init, cloison-console]
+    go_daemons: [cloison-apid, cloison-secretd, cloison-relayd, cloison-init, cloison-console]
     # Dépendances vendorisées dans le dépôt (vendor/) : aucun téléchargement sur le builder.
     go_env:
       GOTOOLCHAIN: local

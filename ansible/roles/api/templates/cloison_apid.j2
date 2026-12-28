@@ -2,12 +2,13 @@
 # Géré par Ansible (rôle api, cloisonos#19).
 #
 # PROVIDE: cloison_apid
-# REQUIRE: LOGIN syslogd cloison_authd
+# REQUIRE: LOGIN syslogd cloison_authd cloison_secretd
 # KEYWORD: shutdown
 #
 # cloison-apid : API v0 minimale, sous {{ cloison_api_user }} (daemon -u), refuse root et
-# un module FIPS 140-3 inactif. N'écoute que sur un socket Unix. Son certificat vient de la
-# mini-PKI de l'appliance, gardée dans le cache scellé de {{ cloison_api_db_dir }} (-data).
+# un module FIPS 140-3 inactif. N'écoute que sur un socket Unix. Sa clé TLS ne vit qu'en mémoire ;
+# cloison-secretd, seul détenteur de la mini-PKI, en émet le certificat. S'il n'est pas prêt, l'API
+# attend, et sert son certificat courant s'il s'arrête.
 
 . /etc/rc.subr
 
@@ -22,25 +23,12 @@ load_rc_config $name
 pidfile="/var/run/${name}.pid"
 procname="/usr/sbin/daemon"
 command="/usr/sbin/daemon"
-# Noms du certificat de l'API (-hosts) : nom d'hôte, adresses de l'interface d'administration
-# {{ cloison_mgmt_interface }} (hors lien local) et noms de l'inventaire. Ils sont relevés à chaque démarrage :
-# la CLI vérifie ainsi le certificat sur l'adresse d'administration, sans nom de serveur à part.
-# Si l'adresse change, l'API réémet son certificat au redémarrage suivant.
-cloison_apid_hosts=$({
-	hostname
-	ifconfig {{ cloison_mgmt_interface }} 2>/dev/null |
-		awk '$1 == "inet" { print $2 } $1 == "inet6" && $2 !~ /^fe80:/ { print $2 }'
-{% for h in cloison_api_cert_hosts %}
-	echo '{{ h }}'
-{% endfor %}
-} | grep -v '^$' | paste -sd, -)
-
 # UUID SMBIOS (machine virtuelle), rendu par status après authentification seulement. Lu ici, en
 # root : kenv est fermé à l'utilisateur de l'API (rôle hardening). Donnée de l'hyperviseur : seuls
 # les caractères d'un UUID sont gardés. Vide s'il n'est pas attribué.
 cloison_apid_vm_uuid=$(kenv -q smbios.system.uuid 2>/dev/null | tr -cd '0-9A-Fa-f-' | cut -c 1-36)
 
-command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -data {{ cloison_api_db_dir }} -flavor {{ cloison_flavor_file }} -socket-group {{ cloison_relay_user }} -hosts ${cloison_apid_hosts} -status-unhealthy-code=${cloison_apid_status_unhealthy_code} -status-public=${cloison_apid_status_public} -vm-uuid=${cloison_apid_vm_uuid}"
+command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -data {{ cloison_api_db_dir }} -flavor {{ cloison_flavor_file }} -socket-group {{ cloison_relay_user }} -secretd {{ cloison_api_run_dir }}/secretd.sock -status-unhealthy-code=${cloison_apid_status_unhealthy_code} -status-public=${cloison_apid_status_public} -vm-uuid=${cloison_apid_vm_uuid}"
 start_precmd="${name}_prestart"
 
 cloison_apid_prestart()

@@ -10,7 +10,7 @@
 - name: Binaires compilés présents (playbooks/helpers.yml)
   ansible.builtin.stat:
     path: "{{ cloison_artifacts_dir }}/{{ item }}"
-  loop: [cloison-authd, cloison-apid, cloison-relayd]
+  loop: [cloison-authd, cloison-secretd, cloison-apid, cloison-relayd]
   delegate_to: localhost
   become: false
   register: api_artifacts
@@ -67,6 +67,9 @@
     mode: "0500"
   notify: Redémarrer cloison_authd
 
+- name: Cloison-secretd, son utilisateur et ses répertoires
+  ansible.builtin.import_tasks: secretd.yml
+
 - name: Binaire cloison-apid
   ansible.builtin.copy:
     src: "{{ cloison_artifacts_dir }}/cloison-apid"
@@ -108,7 +111,7 @@
     ~ 'required pam_unix.so use_first_pass;'
     ~ 'required /usr/local/lib/security/pam_cloison_totp.so;'
 
-- name: Répertoire d'état de l'API (cache scellé, mini-PKI, racine publique)
+- name: Répertoire d'état de l'API (racine publique seulement)
   ansible.builtin.file:
     path: "{{ cloison_api_db_dir }}"
     state: directory
@@ -116,17 +119,20 @@
     group: "{{ cloison_api_user }}"
     mode: "0700"
 
-# Avant la mini-PKI, l'API gardait un certificat provisoire et sa clé en clair.
-- name: Retirer le certificat provisoire et sa clé en clair
+# Restes d'une préparation antérieure, sur une VM du banc : certificat provisoire et sa clé en
+# clair, puis cache scellé et clé locale du temps où l'API les tenait. Rien n'est repris :
+# cloison-secretd crée une nouvelle autorité.
+- name: Retirer de l'API tout secret d'une préparation antérieure
   ansible.builtin.file:
     path: "{{ cloison_api_db_dir }}/{{ item }}"
     state: absent
-  loop: [api.crt, api.key]
+  loop: [api.crt, api.key, seal, seal-local]
   notify: Redémarrer cloison_apid
 
-# cloison-apid lit la flavor dans ce fichier et se tient pour Locked s'il manque : il refuse
-# alors la clé locale du cache scellé, donc de démarrer. Le rôle rebranding le pose en premier.
-- name: Contrôle - fichier de flavor posé avant le démarrage de l'API (rôle rebranding)
+# cloison-secretd lit la flavor dans ce fichier et se tient pour Locked s'il manque : il refuse
+# alors la clé locale du cache scellé, donc de démarrer, et l'API attend son certificat. Le rôle
+# rebranding le pose en premier.
+- name: Contrôle - fichier de flavor posé avant le démarrage de cloison-secretd (rôle rebranding)
   ansible.builtin.command: cat {{ cloison_flavor_file }}
   register: api_flavor
   changed_when: false
@@ -140,15 +146,15 @@
     group: wheel
     mode: "0555"
     validate: /bin/sh -n %s
-  loop: [cloison_authd, cloison_apid, cloison_relayd]
+  loop: [cloison_authd, cloison_secretd, cloison_apid, cloison_relayd]
   notify: "Redémarrer {{ item }}"
 
-- name: Activer et démarrer cloison_authd, cloison_apid puis cloison_relayd
+- name: Activer et démarrer cloison_authd, cloison_secretd, cloison_apid puis cloison_relayd
   ansible.builtin.service:
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: [cloison_authd, cloison_apid, cloison_relayd]
+  loop: [cloison_authd, cloison_secretd, cloison_apid, cloison_relayd]
 
 - name: Appliquer les redémarrages en attente avant les contrôles
   ansible.builtin.meta: flush_handlers
@@ -159,7 +165,33 @@
     timeout: 30
   loop:
     - "{{ cloison_api_run_dir }}/authd.sock"
+    - "{{ cloison_api_run_dir }}/secretd.sock"
     - "{{ cloison_api_socket_dir }}/api.sock"
+
+# Identité réelle, effective et sauvée : aucun retour à root possible. État « C » de ps(1) : mode
+# capacité (Capsicum).
+- name: Contrôle - cloison-secretd a abandonné root et tourne en mode capacité
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    pid=$(pgrep -x cloison-secretd)
+    set -- $(ps -o ruid= -o uid= -o svuid= -o state= -p "$pid")
+    [ "$1 $2 $3" = "{{ cloison_secretd_uid }} {{ cloison_secretd_uid }} {{ cloison_secretd_uid }}" ]
+    case "$4" in *C*) ;; *) echo "état $4 : hors du mode capacité"; exit 1 ;; esac
+  args:
+    executable: /bin/sh
+  changed_when: false
+
+- name: Contrôle - socket de cloison-secretd à root et au groupe de l'API, clé locale sur son dataset
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_api_run_dir }}/secretd.sock)" = "root:{{ cloison_api_user }} 660" ]
+    [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_secretd_key_dir }}/kek)" = "{{ cloison_secretd_user }}:{{ cloison_secretd_user }} 600" ]
+    [ "$(df -T {{ cloison_secretd_key_dir }}/kek | awk 'NR == 2 { print $2, $NF }')" = "zfs {{ cloison_secretd_key_dir }}" ]
+    [ "$(ls -A {{ cloison_api_db_dir }})" = root.crt ]
+    cmp -s {{ cloison_api_db_dir }}/root.crt {{ cloison_secretd_db_dir }}/root.crt
+  args:
+    executable: /bin/sh
+  changed_when: false
 
 - name: Contrôle - cloison-apid tourne sous l'utilisateur de l'API, pas root
   ansible.builtin.command: pgrep -U {{ cloison_api_user }} -x cloison-apid

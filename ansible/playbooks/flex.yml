@@ -22,7 +22,7 @@
     - totp
     # Premier démarrage sur la console : compte initial, API fermée d'ici là (cloisonos#17, B29).
     - console
-    # API v0 minimale : cloison-apid et cloison-authd (squelette v0, cloisonos#19).
+    # API v0 minimale : cloison-apid, cloison-authd et cloison-secretd (cloisonos#19, #9).
     - api
     # Initialisation compatible cloud-init, sans interpréteur : cloison-init (ADR-0014, cloisonos#8).
     - init
