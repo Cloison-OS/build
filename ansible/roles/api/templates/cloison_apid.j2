@@ -15,6 +15,9 @@ name="cloison_apid"
 rcvar="cloison_apid_enable"
 load_rc_config $name
 : ${cloison_apid_enable:="NO"}
+# Route d'état (A38.2) : status.unhealthy_code (503 ou 200) et status.public (true ou false).
+: ${cloison_apid_status_unhealthy_code:="{{ cloison_api_status_unhealthy_code }}"}
+: ${cloison_apid_status_public:="{{ cloison_api_status_public | bool | lower }}"}
 
 pidfile="/var/run/${name}.pid"
 procname="/usr/sbin/daemon"
@@ -32,11 +35,26 @@ cloison_apid_hosts=$({
 {% endfor %}
 } | grep -v '^$' | paste -sd, -)
 
-command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -data {{ cloison_api_db_dir }} -flavor {{ cloison_flavor_file }} -socket-group {{ cloison_relay_user }} -hosts ${cloison_apid_hosts}"
+# UUID SMBIOS (machine virtuelle), rendu par status après authentification seulement. Lu ici, en
+# root : kenv est fermé à l'utilisateur de l'API (rôle hardening). Donnée de l'hyperviseur : seuls
+# les caractères d'un UUID sont gardés. Vide s'il n'est pas attribué.
+cloison_apid_vm_uuid=$(kenv -q smbios.system.uuid 2>/dev/null | tr -cd '0-9A-Fa-f-' | cut -c 1-36)
+
+command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -data {{ cloison_api_db_dir }} -flavor {{ cloison_flavor_file }} -socket-group {{ cloison_relay_user }} -hosts ${cloison_apid_hosts} -status-unhealthy-code=${cloison_apid_status_unhealthy_code} -status-public=${cloison_apid_status_public} -vm-uuid=${cloison_apid_vm_uuid}"
 start_precmd="${name}_prestart"
 
 cloison_apid_prestart()
 {
+	# Mêmes valeurs que cloison-apid, contrôlées avant daemon(8) : une valeur fautive se voit au
+	# démarrage, au lieu d'un démon relancé en boucle.
+	case "$cloison_apid_status_unhealthy_code" in
+	200|503) ;;
+	*) err 1 "cloison_apid_status_unhealthy_code : 503 ou 200 attendu" ;;
+	esac
+	case "$cloison_apid_status_public" in
+	true|false) ;;
+	*) err 1 "cloison_apid_status_public : true ou false attendu" ;;
+	esac
 	install -d -o root -g wheel -m 0755 {{ cloison_api_run_dir }}
 	install -d -o {{ cloison_api_user }} -g {{ cloison_api_user }} -m 0755 {{ cloison_api_socket_dir }}
 }

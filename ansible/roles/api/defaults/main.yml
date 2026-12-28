@@ -25,3 +25,11 @@ cloison_relay_port: 443
 # autorité (-hosts). Le nom d'hôte et les adresses de l'interface d'administration y sont
 # toujours, relevés à chaque démarrage par le script rc.
 cloison_api_cert_hosts: []
+# Route d'état publique (GET /api/v0/status, A38.2, cloisonos#57), valeurs fermées :
+#   status.unhealthy_code : code HTTP d'un état unhealthy, 503, ou 200 quand une passerelle
+#   remplace les 503 par sa propre page ou ne doit pas sortir l'appliance de son pool ;
+#   status.public : état minimal rendu sans authentification ; false : 204 sans corps.
+# Valeurs par défaut du script rc ; l'exploitant les change dans rc.conf
+# (cloison_apid_status_unhealthy_code, cloison_apid_status_public).
+cloison_api_status_unhealthy_code: 503
+cloison_api_status_public: true
