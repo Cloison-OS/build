@@ -1,56 +1,113 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Signature hors ligne d'une image CloisonOS exportée (build#26), par le porteur, avec sa clé.
-# Même procédure que les versions du client Windows (client-windows, scripts/sign-release.sh) :
-# 1. vérifie que le certificat est celui dont l'empreinte est épinglée dans le README ;
-# 2. vérifie SHA256SUMS contre les fichiers du répertoire, et qu'aucune image n'y manque ;
-# 3. signe SHA256SUMS (CMS détaché, ECDSA P-384, SHA-384), puis vérifie la signature et
-#    l'empreinte du certificat qu'elle contient.
-# Rien n'est mis en ligne : la publication se fait après validation du porteur.
+# Signature hors ligne d'une image CloisonOS exportée, par le porteur, avec une YubiKey (ADR-0042).
 #
-# Usage : sh scripts/sign-image.sh <répertoire de l'image> <certificat.crt> <clé.key>
-# Phrase de passe : demandée, ou lue selon SIGN_PASSIN (syntaxe -passin d'OpenSSL, ex. fd:3),
-# pour la passer depuis le gestionnaire de mots de passe sans l'écrire sur disque.
+#   sign-image.sh sign <répertoire> <certificat.crt> <clé>
+#       Signe SHA256SUMS (CMS détaché, ECDSA P-384, SHA-384), puis vérifie la signature.
+#       <clé> : URI pkcs11: de la YubiKey, ou fichier de clé (essais). Le répertoire peut ne
+#       contenir que SHA256SUMS : c'est le cas sur la machine hors réseau.
+#   sign-image.sh verify <répertoire>
+#       Vérifie tout : images et manifeste contre SHA256SUMS, signature, empreinte du certificat.
+#       À lancer sur le poste avant de transporter SHA256SUMS (la signature manque alors, et le
+#       script le dit), puis au retour de la signature.
+#
+# Le certificat doit avoir une empreinte publiée dans le README ; il peut y en avoir plusieurs.
+# YubiKey : PKCS11_PROVIDER_MODULE désigne le module PKCS#11 (libykcs11.so), et le fournisseur
+# pkcs11 d'OpenSSL 3 doit être installé. Le code PIN est demandé, jamais passé en argument.
+# Rien n'est mis en ligne : la publication se fait après validation du porteur.
 set -eu
+LC_ALL=C
+export LC_ALL
 
-[ $# -eq 3 ] || { echo "usage : sh scripts/sign-image.sh <répertoire> <certificat.crt> <clé.key>"; exit 2; }
-DIR=$1 CRT=$2 KEY=$3
+usage() {
+	echo "usage : sh scripts/sign-image.sh sign <répertoire> <certificat.crt> <clé | pkcs11:…>" >&2
+	echo "        sh scripts/sign-image.sh verify <répertoire>" >&2
+	exit 2
+}
+fail() { echo "ÉCHEC : $*" >&2; exit 1; }
+
 README=$(cd "$(dirname "$0")/.." && pwd)/README.md
-if [ ! -f "$CRT" ] || [ ! -f "$KEY" ]; then echo "ÉCHEC : certificat ou clé absent"; exit 1; fi
-# Chemins absolus : le script travaille ensuite dans le répertoire de l'image.
-CRT=$(cd "$(dirname "$CRT")" && pwd)/$(basename "$CRT")
-KEY=$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY")
-[ -f "$DIR/SHA256SUMS" ] || { echo "ÉCHEC : $DIR/SHA256SUMS absent"; exit 1; }
-[ ! -e "$DIR/SHA256SUMS.p7s" ] || { echo "ÉCHEC : $DIR/SHA256SUMS.p7s existe déjà"; exit 1; }
-
-FP=$(openssl x509 -in "$CRT" -outform DER | sha256sum | cut -c1-64)
 # shellcheck disable=SC2016  # accents graves littéraux, ceux du README
-PINNED=$(sed -n 's/^.*Empreinte du certificat de signature des versions : `\([0-9a-f]\{64\}\)`.*$/\1/p' "$README")
-[ -n "$PINNED" ] || { echo "ÉCHEC : empreinte épinglée absente du README"; exit 1; }
-[ "$FP" = "$PINNED" ] || { echo "ÉCHEC : certificat $FP différent de l'empreinte publiée $PINNED"; exit 1; }
+PINNED=$(sed -n 's/^- Empreinte du certificat de signature des images (.*) : `\([0-9a-f]\{64\}\)`$/\1/p' "$README")
 
-umask 077
-cd "$DIR"
-trap 'rm -f SHA256SUMS.p7s.tmp' EXIT INT TERM
+fingerprint() { openssl x509 "$@" -outform DER | sha256sum | cut -c1-64; }
 
-echo "== Empreintes"
-sha256sum -c SHA256SUMS
-for f in *.qcow2 *.vhdx *-MANIFEST.txt; do
-	[ -e "$f" ] || continue
-	awk -v f="$f" '{ sub(/^\*/, "", $2) } $2 == f { ok = 1 } END { exit !ok }' SHA256SUMS ||
-		{ echo "ÉCHEC : $f absent de SHA256SUMS"; exit 1; }
-done
+# pinned <empreinte> : publiée dans le README ?
+pinned() {
+	[ -n "$PINNED" ] || fail "aucune empreinte de certificat publiée dans le README"
+	printf '%s\n' "$PINNED" | grep -qx "$1" || fail "certificat $1 absent des empreintes publiées"
+}
 
-echo "== Signature"
-openssl cms -sign -binary -in SHA256SUMS -signer "$CRT" -inkey "$KEY" -md sha384 \
-	${SIGN_PASSIN:+-passin "$SIGN_PASSIN"} -outform DER -out SHA256SUMS.p7s.tmp
-openssl cms -verify -binary -inform DER -in SHA256SUMS.p7s.tmp -content SHA256SUMS \
-	-certfile "$CRT" -CAfile "$CRT" -purpose any -out /dev/null
-# Certificat contenu dans la signature : c'est lui que l'utilisateur compare à l'empreinte.
-SFP=$(openssl pkcs7 -inform DER -in SHA256SUMS.p7s.tmp -print_certs | openssl x509 -outform DER | sha256sum | cut -c1-64)
-[ "$SFP" = "$PINNED" ] || { echo "ÉCHEC : certificat de la signature $SFP"; exit 1; }
-chmod 644 SHA256SUMS.p7s.tmp
-mv SHA256SUMS.p7s.tmp SHA256SUMS.p7s
-echo "   signature vérifiée, certificat $FP"
-echo "== $DIR/SHA256SUMS.p7s créé. Rien n'est publié."
+# signature <fichier.p7s> : signature de SHA256SUMS par un certificat publié, et un seul.
+signature() {
+	certs=$(openssl pkcs7 -inform DER -in "$1" -print_certs) || fail "$1 illisible"
+	[ "$(printf '%s\n' "$certs" | grep -c 'BEGIN CERTIFICATE')" = 1 ] || fail "$1 : un seul certificat attendu"
+	fp=$(printf '%s\n' "$certs" | fingerprint)
+	pinned "$fp"
+	# -noverify : certificat auto-signé, c'est l'empreinte vérifiée ci-dessus qui fait foi.
+	openssl cms -verify -binary -inform DER -in "$1" -content SHA256SUMS -noverify -out /dev/null 2>/dev/null ||
+		fail "signature de SHA256SUMS invalide"
+	echo "   signature valide, certificat $fp"
+}
+
+[ $# -ge 2 ] || usage
+CMD=$1 DIR=$2
+[ -f "$DIR/SHA256SUMS" ] || fail "$DIR/SHA256SUMS absent"
+
+case "$CMD" in
+verify)
+	[ $# -eq 2 ] || usage
+	cd "$DIR"
+	echo "== Empreintes"
+	sha256sum --strict -c SHA256SUMS || fail "un fichier ne correspond pas à SHA256SUMS"
+	n=0
+	for f in *.qcow2 *.vhdx *-MANIFEST.txt; do
+		[ -e "$f" ] || continue
+		n=$((n + 1))
+		awk -v f="$f" '{ sub(/^\*/, "", $2) } $2 == f { ok = 1 } END { exit !ok }' SHA256SUMS ||
+			fail "$f absent de SHA256SUMS"
+	done
+	[ "$n" -gt 0 ] || fail "aucune image dans $DIR"
+	echo "   empreinte de SHA256SUMS : $(sha256sum SHA256SUMS | cut -c1-64)"
+	echo "== Signature"
+	[ -f SHA256SUMS.p7s ] || { echo "   ABSENTE : image non signée"; exit 3; }
+	signature SHA256SUMS.p7s
+	;;
+sign)
+	[ $# -eq 4 ] || usage
+	CRT=$3 KEY=$4
+	[ -f "$CRT" ] || fail "certificat absent"
+	# Chemins absolus : le script travaille ensuite dans le répertoire de l'image.
+	CRT=$(cd "$(dirname "$CRT")" && pwd)/$(basename "$CRT")
+	case "$KEY" in
+	pkcs11:*)
+		case "$KEY" in *pin-value=*) fail "code PIN dans l'URI : il est demandé à la saisie" ;; esac
+		[ -n "${PKCS11_PROVIDER_MODULE:-}" ] || fail "PKCS11_PROVIDER_MODULE non défini"
+		;;
+	*)
+		[ -f "$KEY" ] || fail "clé absente"
+		KEY=$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY")
+		;;
+	esac
+	[ ! -e "$DIR/SHA256SUMS.p7s" ] || fail "$DIR/SHA256SUMS.p7s existe déjà"
+	pinned "$(fingerprint -in "$CRT")"
+
+	umask 077
+	cd "$DIR"
+	trap 'rm -f SHA256SUMS.p7s.tmp' EXIT
+	trap 'exit 1' INT TERM
+	echo "== À signer (empreinte de SHA256SUMS, à comparer à celle du poste) :"
+	echo "   $(sha256sum SHA256SUMS | cut -c1-64)"
+	sed 's/^/   /' SHA256SUMS
+	echo "== Signature (code PIN, puis contact sur la YubiKey)"
+	set -- -sign -binary -in SHA256SUMS -signer "$CRT" -inkey "$KEY" -md sha384 -outform DER -out SHA256SUMS.p7s.tmp
+	case "$KEY" in pkcs11:*) set -- "$@" -provider default -provider pkcs11 ;; esac
+	openssl cms "$@" || fail "signature refusée"
+	signature SHA256SUMS.p7s.tmp
+	chmod 644 SHA256SUMS.p7s.tmp
+	mv SHA256SUMS.p7s.tmp SHA256SUMS.p7s
+	echo "== $DIR/SHA256SUMS.p7s créé. Rien n'est publié."
+	;;
+*) usage ;;
+esac
