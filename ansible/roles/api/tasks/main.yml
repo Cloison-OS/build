@@ -172,7 +172,7 @@
 # capacité (Capsicum).
 - name: Contrôle - cloison-secretd a abandonné root et tourne en mode capacité
   ansible.builtin.shell: |
-    set -eu
+    set -eu -o pipefail
     pid=$(pgrep -x cloison-secretd)
     set -- $(ps -o ruid= -o uid= -o svuid= -o state= -p "$pid")
     [ "$1 $2 $3" = "{{ cloison_secretd_uid }} {{ cloison_secretd_uid }} {{ cloison_secretd_uid }}" ]
@@ -183,7 +183,7 @@
 
 - name: Contrôle - socket de cloison-secretd à root et au groupe de l'API, clé locale sur son dataset
   ansible.builtin.shell: |
-    set -eu
+    set -eu -o pipefail
     [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_api_run_dir }}/secretd.sock)" = "root:{{ cloison_api_user }} 660" ]
     [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_secretd_key_dir }}/kek)" = "{{ cloison_secretd_user }}:{{ cloison_secretd_user }} 600" ]
     [ "$(df -T {{ cloison_secretd_key_dir }}/kek | awk 'NR == 2 { print $2, $NF }')" = "zfs {{ cloison_secretd_key_dir }}" ]
