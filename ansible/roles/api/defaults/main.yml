@@ -10,10 +10,21 @@ cloison_api_admin_gid: 601
 # seul monté dans mgmt à terme (ADR-0025 § 5).
 cloison_api_run_dir: /var/run/cloison
 cloison_api_socket_dir: /var/run/cloison/api
-# Répertoire d'état de l'API (-data, 0700, à l'utilisateur de l'API) : cache scellé (mini-PKI de
-# l'appliance, certificat de l'API), clé locale du cache (Flex seulement) et racine publique
-# root.crt. Tout y est créé au premier démarrage. /var/db/cloison reste root 0700.
+# Répertoire d'état de l'API (-data, 0700, à l'utilisateur de l'API) : racine publique root.crt
+# seulement, écrite au premier démarrage. Aucun secret. /var/db/cloison reste root 0700.
 cloison_api_db_dir: /var/db/cloison-api
+# cloison-secretd (cloisonos#9) : seul détenteur du cache scellé, de la KEK et de la mini-PKI.
+cloison_secretd_user: cloisonsecret
+cloison_secretd_uid: 603
+# Cache scellé (seal/) et racine publique (root.crt, lue par la console). Créés au premier démarrage.
+cloison_secretd_db_dir: /var/db/cloison-secretd
+# Clé locale de la KEK (Flex seulement) : dataset à elle seule, à la racine du pool.
+cloison_secretd_key_dir: /var/db/cloison-secretd-key
+cloison_secretd_key_dataset: cloison-secretd-key
+# Mémoire verrouillée admise (limits -l) ; le démon en réserve deux pages au démarrage.
+cloison_secretd_memorylocked: 64k
+# Délai, en secondes, avant que daemon(8) relance le démon. L'API sert son certificat entre-temps.
+cloison_secretd_restart_delay: 5
 # Relais L4 (cloisonos#20) : écoute TCP 443 sur les adresses de l'interface d'administration
 # comprises dans les plages compilées (ADR-0032) ; seul membre du groupe du socket de l'API.
 cloison_relay_user: cloisonrelay

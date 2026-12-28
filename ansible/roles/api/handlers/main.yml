@@ -4,6 +4,11 @@
     name: cloison_authd
     state: restarted
 
+- name: Redémarrer cloison_secretd
+  ansible.builtin.service:
+    name: cloison_secretd
+    state: restarted
+
 - name: Redémarrer cloison_apid
   ansible.builtin.service:
     name: cloison_apid
