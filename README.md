@@ -1,13 +1,13 @@
 # build
 
-Construction de l'image : poudriere, src.conf (WITHOUT_*), noyau, patchset minimal Locked, flavors Flex et Locked, datasets ZFS, image immuable, contrôle « aucun interpréteur ».
+Construction de l'image CloisonOS : préparation par Ansible, contrôle « aucun interpréteur », export et signature.
 
-- **Phase** : maintenant (squelette)
-- **Contenu** : poudriere/, src.conf.d/, kernel/, patches/locked/, ports/ (overlay des paquets cloison), ci/ (build FreeBSD en VM), sbom/.
+- **Contenu** : `ansible/` (rôles et playbooks de l'image Flex, voir [ansible/README.md](ansible/README.md)), `scripts/` (export et signature).
+- **Prévu** : poudriere, `src.conf` (`WITHOUT_*`), noyau, correctifs minimaux et flavor Locked, overlay des paquets `cloison-*`, SBOM.
 
 ## État
 
-Phase de conception : pas encore de code. Les décisions d'architecture sont consignées sous forme d'ADR.
+En développement : le dépôt construit une image Flex de banc, non publiée. Les décisions d'architecture sont consignées sous forme d'[ADR](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/README.md).
 
 ## Licence
 
