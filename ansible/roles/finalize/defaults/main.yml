@@ -33,6 +33,8 @@ cloison_init_state_files:
   - interfaces.json
   # UUID des Enclaves et de leurs interfaces (cloison-enclave) : propres à chaque instance.
   - enclave-ids.json
+  # Dernière configuration réseau valide (cloison-enclave).
+  - network-last.json
   - cloison-pending.json
   - cloison-applied.json
   - final.json
@@ -51,6 +53,7 @@ cloison_enclaves_rc:
   cloison_unbound_enable: "YES"
   cloison_ntp_enable: "YES"
   cloison_dnsrelay_enable: "YES"
+  cloison_pfd_enable: "YES"
   cloison_relayd_enable: "YES"
   local_unbound_enable: "NO"
   ntp_daemon_enable: "NO"
@@ -70,7 +73,7 @@ cloison_enclaves_trial_interface: ""
 # démarrage. Celle que la préparation a créée (rôle api) ne doit pas partir dans l'image, sinon
 # toutes les instances auraient la même racine et la même clé. Répertoires d'état de
 # cloison-secretd (cache scellé et racine publique ; clé locale de la KEK, sur son dataset) et de
-# l'API (racine publique ; le second est celui par défaut du binaire). Leur contenu est effacé,
+# l'API (racine publique, configuration réseau ; le second est celui par défaut du binaire). Leur contenu est effacé,
 # les deux démons arrêtés ; les répertoires et le dataset restent, avec leurs droits.
 cloison_api_state_dirs:
   - /var/db/cloison-secretd
@@ -192,7 +195,7 @@ cloison_generalize_log_dirs: [/var/log, /var/mail, /var/account]
 cloison_generalize_log_archives: '\.([0-9]+|bz2|gz|xz|zst|today|yesterday)$'
 # Services arrêtés jusqu'à l'arrêt de la VM, pour que rien ne soit plus écrit dans les journaux,
 # la piste d'audit ni /var/db/entropy (save-entropy, lancé par cron). Les démons de la jail mgmt
-# sont arrêtés par l'essai des Enclaves (rôle enclaves) ; leur absence est contrôlée.
+# et cloison-pfd sont arrêtés par l'essai des Enclaves (rôle enclaves) ; leur absence est contrôlée.
 cloison_generalize_stopped_services:
   - { service: cron, process: cron }
   - { service: syslogd, process: syslogd }
@@ -200,6 +203,7 @@ cloison_generalize_stopped_services:
   - { service: cloison_relayd, process: cloison-relayd }
   - { service: cloison_ntp, process: ntp-daemon }
   - { service: cloison_unbound, process: local-unbound }
+  - { service: cloison_pfd, process: cloison-pfd }
 # Comptabilité des sessions (utx) : chaque session SSH de la construction y écrit, jusqu'à la
 # dernière, dont la déconnexion est écrite après le contrôle final. En toute fin, chaque fichier
 # est remplacé par un lien vers /dev/null (ZFS ne prend pas les drapeaux uchg et sappnd) : cette

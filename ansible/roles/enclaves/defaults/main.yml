@@ -11,6 +11,11 @@ cloison_enclaves_enable: true
 # à mgmt, leurs services démarrés et contrôlés, puis tout est défait. Interface libre de la VM,
 # jamais celle qui porte SSH. Vide : pas d'essai.
 cloison_enclaves_trial_interface: ""
+# Lecture des alias par la CLI pendant l'essai : l'API n'ouvre qu'à une appliance initialisée et à un
+# compte d'administration avec second facteur. Compte, marqueur et CLI de test, retirés aussitôt.
+cloison_enclaves_trial_account: essai-enclaves
+cloison_enclaves_trial_marker: /var/db/cloison-console/initialized
+cloison_enclaves_trial_dir: /root/.essai-enclaves
 
 # Racines minimales des jails : construites par cloison_enclaves_roots_tool, montées en lecture
 # seule par cloison-enclave (-roots).
@@ -72,9 +77,14 @@ cloison_enclaves_dns_socket: "{{ cloison_enclaves_run_dir }}/dns.sock"
 cloison_enclaves_ntp_launcher: /usr/local/libexec/cloison-ntp
 # Configuration du démon de temps, vue de mgmt (posée par le rôle ntp).
 cloison_enclaves_ntp_conf: /usr/local/etc/ntpd-rs/ntp.toml
-# Relais DNS : mêmes comptes que le rôle api.
+# cloison-pfd : applique dans edge, à la demande de l'API seule, les règles des tunnels et les
+# classes d'adresses (ADR-0034, ADR-0037).
+cloison_enclaves_pfd_socket: "{{ cloison_enclaves_run_dir }}/pfd.sock"
+# Mêmes comptes et répertoire d'état que le rôle api.
 cloison_api_user: cloisonapi
+cloison_api_db_dir: /var/db/cloison-api
 cloison_relay_user: cloisonrelay
+cloison_api_admin_group: cloison-admin
 cloison_relay_port: 443
 # Services de system relancés quand les adresses d'administration changent (refresh, cron).
 cloison_enclaves_restart_services: [cloison_secretd, cloison_apid, cloison_relayd]

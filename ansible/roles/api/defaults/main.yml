@@ -14,8 +14,9 @@ cloison_api_socket_dir: /var/run/cloison/api
 # mgmt (rôle enclaves).
 cloison_api_dns_server: unix:/var/run/cloison/dns.sock
 cloison_api_ntp_socket: /var/run/cloison/ntp/observe
-# Répertoire d'état de l'API (-data, 0700, à l'utilisateur de l'API) : racine publique root.crt
-# seulement, écrite au premier démarrage. Aucun secret. /var/db/cloison reste root 0700.
+# Répertoire d'état de l'API (-data, 0700, à l'utilisateur de l'API) : racine publique root.crt,
+# écrite au premier démarrage, et configuration réseau network.json (alias, cases des interfaces),
+# écrite à la première modification. Aucun secret. /var/db/cloison reste root 0700.
 cloison_api_db_dir: /var/db/cloison-api
 # cloison-secretd (cloisonos#9) : seul détenteur du cache scellé, de la KEK et de la mini-PKI.
 cloison_secretd_user: cloisonsecret

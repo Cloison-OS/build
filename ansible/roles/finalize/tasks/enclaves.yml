@@ -40,7 +40,8 @@
     # Rien de l’essai ne reste.
     [ -z "$(jls name)" ] || left="$left jails:$(jls name | xargs)"
     mount -p | awk '{ print $2 }' | grep -q '^{{ cloison_enclaves_run_dir }}/' && left="$left montages"
-    for f in {{ cloison_init_state_dir }}/interfaces.json {{ cloison_init_state_dir }}/enclave-ids.json; do
+    for f in {{ cloison_init_state_dir }}/interfaces.json {{ cloison_init_state_dir }}/enclave-ids.json \
+        {{ cloison_init_state_dir }}/network-last.json /var/db/cloison-api/network.json; do
       [ -e "$f" ] && left="$left état:$f"
     done
     # Aucun port ouvert dans l’hôte, hors sshd, retiré à la tâche suivante.

@@ -40,10 +40,26 @@
         # Le certificat de l’API reprend l’adresse de mgmt, lue dans l’état des Enclaves.
         service cloison_secretd restart
         service cloison_apid restart
-        for s in {{ cloison_enclaves_services | join(' ') }}; do service $s onestart; done
+        for s in {{ cloison_enclaves_services | join(' ') }} cloison_pfd; do service $s onestart; done
       args:
         executable: /bin/sh
       changed_when: true
+
+    - name: Essai - répertoire de la CLI de test
+      ansible.builtin.file:
+        path: "{{ cloison_enclaves_trial_dir }}"
+        state: directory
+        owner: root
+        group: wheel
+        mode: "0700"
+
+    - name: Essai - CLI de test, retirée à la fin
+      ansible.builtin.copy:
+        src: "{{ cloison_artifacts_dir }}/essai/cloison-e2e"
+        dest: "{{ cloison_enclaves_trial_dir }}/cloison-e2e"
+        owner: root
+        group: wheel
+        mode: "0500"
 
     - name: Essai - contrôles (bloquant)
       ansible.builtin.shell: "{{ lookup('ansible.builtin.template', 'trial-check.sh.j2') }}"
@@ -61,7 +77,7 @@
       ansible.builtin.shell: |
         set -u -o pipefail
         cat /var/run/cloison/enclaves/state.json
-        grep -hE 'cloison-(enclave|unbound|ntp|dnsrelay|relayd)' /var/log/daemon.log /var/log/auth.log | tail -n 40
+        grep -hE 'cloison-(enclave|unbound|ntp|dnsrelay|relayd|pfd)' /var/log/daemon.log /var/log/auth.log | tail -n 40
       args:
         executable: /bin/sh
       register: enclaves_trial_log
@@ -76,14 +92,23 @@
     - name: Essai - tout défaire (bloquant)
       ansible.builtin.shell: |
         set -u -o pipefail
+        # Compte et marqueur de la lecture par la CLI, si elle a été interrompue.
+        /usr/local/sbin/cloison-totp remove {{ cloison_enclaves_trial_account }}
+        pw usershow {{ cloison_enclaves_trial_account }} >/dev/null 2>&1 && pw userdel {{ cloison_enclaves_trial_account }}
+        rm -rf {{ cloison_enclaves_trial_marker }} {{ cloison_enclaves_trial_dir }}
+        service cloison_pfd onestop
         service cloison_enclave onestop
         rm -rf /var/db/cloison-init/interfaces.json /var/db/cloison-init/enclave-ids.json \
-          /var/run/cloison/enclaves {{ cloison_enclaves_anchors_dir }}
+          /var/db/cloison-init/network-last.json /var/run/cloison/enclaves {{ cloison_enclaves_anchors_dir }}
         left=""
+        pw usershow {{ cloison_enclaves_trial_account }} >/dev/null 2>&1 && left="$left compte"
+        for f in {{ cloison_enclaves_trial_marker }} {{ cloison_enclaves_trial_dir }} {{ cloison_api_db_dir }}/network.json; do
+          [ -e "$f" ] && left="$left $f"
+        done
         [ -z "$(jls name)" ] || left="$left jails:$(jls name | xargs)"
         [ -z "$(mount -p | awk 'index($2, "{{ cloison_enclaves_run_dir }}/") == 1')" ] || left="$left montages"
         ifconfig epair0a >/dev/null 2>&1 && left="$left lien"
-        pgrep -x 'local-unbound|ntp-daemon|cloison-relayd' >/dev/null && left="$left démons"
+        pgrep -x 'local-unbound|ntp-daemon|cloison-relayd|cloison-pfd' >/dev/null && left="$left démons"
         [ -z "$(ifconfig {{ cloison_enclaves_trial_interface }} | grep -E '<UP|inet')" ] ||
           left="$left {{ cloison_enclaves_trial_interface }}-active"
         [ -z "$left" ] || { echo "ESSAI DES ENCLAVES, RESTES :$left"; exit 1; }
