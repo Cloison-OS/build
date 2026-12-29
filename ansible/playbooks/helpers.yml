@@ -158,3 +158,66 @@
         src: "{{ go_build_dir }}/cloison-e2e"
         dest: "{{ cloison_artifacts_dir }}/essai/"
         flat: true
+
+# Module noyau mac_cloisonpf (rôle enclaves) : pf d'une jail piloté par l'hôte seul. Compilé avec les
+# sources du noyau de l'image, archive officielle de la version, empreinte du MANIFEST. Le noyau du
+# builder est consigné avec le module : le rôle enclaves refuse une image qui en a un autre.
+- name: Module du noyau
+  hosts: builder
+  gather_facts: false
+  vars:
+    kmod_version: 15.2-RELEASE
+    kmod_src_sha256: 721bdb69c0a33db4269120b7870b30a229bbc7d2831faf7fc222eca60984ad1d
+    kmod_dir: "/home/{{ ansible_user }}/mac_cloisonpf"
+    kmod_src: "/home/{{ ansible_user }}/src-{{ kmod_version }}"
+  tasks:
+    - name: Sources du noyau (empreinte vérifiée)
+      ansible.builtin.get_url:
+        url: "https://download.freebsd.org/releases/amd64/{{ kmod_version }}/src.txz"
+        dest: "{{ kmod_src }}.txz"
+        checksum: "sha256:{{ kmod_src_sha256 }}"
+        mode: "0644"
+
+    - name: Répertoires propres
+      ansible.builtin.file:
+        path: "{{ item.0 }}"
+        state: "{{ item.1 }}"
+        mode: "0755"
+      loop: "{{ [kmod_dir, kmod_src] | product(['absent', 'directory']) | list }}"
+
+    - name: Extraire les sources du noyau
+      ansible.builtin.command: tar -xf "{{ kmod_src }}.txz" -C "{{ kmod_src }}" usr/src/sys  # noqa: command-instead-of-module
+      changed_when: true
+
+    - name: Copier le module
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../roles/enclaves/files/mac_cloisonpf/"
+        dest: "{{ kmod_dir }}/"
+        mode: "0644"
+
+    # freebsd-version -k lit le noyau installé ; uname, celui qui tourne ; newvers.sh, les sources.
+    - name: Contrôle - sources, noyau installé et noyau en marche de la même version
+      ansible.builtin.shell: |
+        set -eu -o pipefail
+        src=$(sed -n 's/^REVISION="\(.*\)"$/\1/p; s/^BRANCH="\(.*\)"$/\1/p' {{ kmod_src }}/usr/src/sys/conf/newvers.sh | paste -sd- -)
+        [ "$src $(freebsd-version -k) $(uname -r)" = "{{ kmod_version }} {{ kmod_version }} {{ kmod_version }}" ]
+      args:
+        executable: /bin/sh
+      changed_when: false
+
+    - name: Compiler le module, consigner le noyau
+      ansible.builtin.shell: |
+        set -eu
+        make SYSDIR={{ kmod_src }}/usr/src/sys
+        sha256 -q /boot/kernel/kernel > kernel.sha256
+      args:
+        executable: /bin/sh
+        chdir: "{{ kmod_dir }}"
+      changed_when: true
+
+    - name: Rapatrier le module
+      ansible.builtin.fetch:
+        src: "{{ kmod_dir }}/{{ item }}"
+        dest: "{{ cloison_artifacts_dir }}/{{ (item == 'kernel.sha256') | ternary('essai/', '') }}"
+        flat: true
+      loop: [mac_cloisonpf.ko, kernel.sha256]

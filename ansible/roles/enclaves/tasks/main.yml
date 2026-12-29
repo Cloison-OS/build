@@ -34,6 +34,28 @@
     label: "{{ item.key }} {{ item.value }}"
   changed_when: false
 
+# mac_cloisonpf ne vaut que pour le noyau dont il a les sources : celui de l'image doit être, au bit
+# près, celui du builder.
+- name: Contrôle - noyau de l'image identique à celui du builder
+  ansible.builtin.command: sha256 -q /boot/kernel/kernel
+  register: enclaves_kernel
+  changed_when: false
+  failed_when: enclaves_kernel.stdout != lookup('ansible.builtin.file', cloison_artifacts_dir ~ '/essai/kernel.sha256')
+
+- name: Module mac_cloisonpf
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/mac_cloisonpf.ko"
+    dest: /boot/modules/mac_cloisonpf.ko
+    owner: root
+    group: wheel
+    mode: "0555"
+
+- name: Contrôle - aucun compte ne porte l'identité de l'hôte
+  ansible.builtin.command: pw usershow -u {{ cloison_enclaves_pf_auid }}
+  register: enclaves_auid
+  changed_when: false
+  failed_when: enclaves_auid.rc == 0
+
 # securelevel 1 (rôle hardening) : plus de kldload après le démarrage.
 - name: Modules du noyau chargés au démarrage
   ansible.builtin.lineinfile:

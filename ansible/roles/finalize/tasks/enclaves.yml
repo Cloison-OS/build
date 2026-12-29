@@ -32,8 +32,10 @@
     {% endfor %}
     for m in {{ cloison_enclaves_loader_modules | join(' ') }}; do
       grep -qx "${m}_load=\"YES\"" /boot/loader.conf || left="$left loader.conf:$m"
-      [ -f "/boot/kernel/$m.ko" ] || left="$left module-absent:$m"
+      [ -f "/boot/kernel/$m.ko" ] || [ -f "/boot/modules/$m.ko" ] || left="$left module-absent:$m"
     done
+    [ "$(stat -f '%Su:%Sg %Lp' /boot/modules/mac_cloisonpf.ko)" = "root:wheel 555" ] || left="$left droits:mac_cloisonpf"
+    pw usershow -u {{ cloison_enclaves_pf_auid }} >/dev/null 2>&1 && left="$left compte:{{ cloison_enclaves_pf_auid }}"
     # Racines refaites à part et comparées : elles suivent les paquets de l’image, après tous les
     # retraits de finalize.
     {{ cloison_enclaves_roots_tool }} check || left="$left racines"
