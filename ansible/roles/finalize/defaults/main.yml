@@ -31,6 +31,8 @@ cloison_init_state_dir: /var/db/cloison-init
 cloison_init_state_files:
   - state.json
   - interfaces.json
+  # UUID des Enclaves et de leurs interfaces (cloison-enclave) : propres à chaque instance.
+  - enclave-ids.json
   - cloison-pending.json
   - cloison-applied.json
   - final.json
@@ -39,6 +41,30 @@ cloison_init_rc_files:
   - /etc/rc.conf.d/network
   - /etc/rc.conf.d/routing
   - /etc/rc.conf.d/hostname
+
+# Bascule sur les Enclaves (ADR-0025, A46, build#27) : sans effet pendant la préparation, elle prend
+# effet au premier démarrage de l'image. Avant, la VM de préparation garde son réseau et SSH. Le banc
+# la désactive (inventaire lab) : SSH y est dans l'hôte.
+cloison_enclaves_enable: true
+cloison_enclaves_rc:
+  cloison_enclave_enable: "YES"
+  cloison_unbound_enable: "YES"
+  cloison_ntp_enable: "YES"
+  cloison_dnsrelay_enable: "YES"
+  cloison_relayd_enable: "YES"
+  local_unbound_enable: "NO"
+  ntp_daemon_enable: "NO"
+  # L'hôte n'a que lo0, y compris si cloison-init ne tourne pas : une interface rendue par une jail
+  # arrêtée n'est ni montée ni adressée.
+  network_interfaces: "lo0"
+  ifconfig_DEFAULT: ""
+  defaultrouter: "NO"
+cloison_enclaves_run_dir: /var/run/cloison
+cloison_enclaves_roots_tool: /usr/local/libexec/cloison-enclave-roots
+cloison_enclaves_loader_modules: [pf, if_epair, nullfs, mac_ntpd]
+# Interface de la VM de préparation qui sert au contrôle « l'hôte ne réactive aucune interface »
+# (rôle enclaves : interface de l'essai, rendue à l'hôte). Vide : contrôle non fait.
+cloison_enclaves_trial_interface: ""
 
 # Généralisation de la mini-PKI : cloison-secretd crée l'autorité de l'appliance à son premier
 # démarrage. Celle que la préparation a créée (rôle api) ne doit pas partir dans l'image, sinon
@@ -116,6 +142,12 @@ cloison_generalize_absent_paths:
   - /var/unbound/unbound_server.pem
   - /var/unbound/unbound_control.key
   - /var/unbound/unbound_control.pem
+  # Ancres DNSSEC tenues à jour par unbound : copiées du modèle, dans la jail mgmt, au premier
+  # démarrage de l'instance.
+  - /var/unbound/root.key
+  - /var/db/cloison-unbound
+  # État des Enclaves de l'essai (rôle enclaves).
+  - /var/run/cloison/enclaves
   # Marqueur de l'appliance initialisée et verrou de la console (cloisonos#17) : l'instance
   # démarre non initialisée, crée son compte initial sur la console, et l'API reste fermée d'ici là.
   - /var/db/cloison-console/initialized
@@ -159,13 +191,15 @@ cloison_generalize_keep_files: [/var/crash/minfree]
 cloison_generalize_log_dirs: [/var/log, /var/mail, /var/account]
 cloison_generalize_log_archives: '\.([0-9]+|bz2|gz|xz|zst|today|yesterday)$'
 # Services arrêtés jusqu'à l'arrêt de la VM, pour que rien ne soit plus écrit dans les journaux,
-# la piste d'audit ni /var/db/entropy (save-entropy, lancé par cron). ntpd-rs écrit son journal
-# lui-même (/var/log/ntp_daemon.log), sans syslogd.
+# la piste d'audit ni /var/db/entropy (save-entropy, lancé par cron). Les démons de la jail mgmt
+# sont arrêtés par l'essai des Enclaves (rôle enclaves) ; leur absence est contrôlée.
 cloison_generalize_stopped_services:
   - { service: cron, process: cron }
   - { service: syslogd, process: syslogd }
   - { service: auditd, process: auditd }
-  - { service: ntp_daemon, process: ntp-daemon }
+  - { service: cloison_relayd, process: cloison-relayd }
+  - { service: cloison_ntp, process: ntp-daemon }
+  - { service: cloison_unbound, process: local-unbound }
 # Comptabilité des sessions (utx) : chaque session SSH de la construction y écrit, jusqu'à la
 # dernière, dont la déconnexion est écrite après le contrôle final. En toute fin, chaque fichier
 # est remplacé par un lien vers /dev/null (ZFS ne prend pas les drapeaux uchg et sappnd) : cette

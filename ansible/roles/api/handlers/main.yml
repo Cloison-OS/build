@@ -18,3 +18,4 @@
   ansible.builtin.service:
     name: cloison_relayd
     state: restarted
+  when: not (cloison_enclaves_enable | bool)

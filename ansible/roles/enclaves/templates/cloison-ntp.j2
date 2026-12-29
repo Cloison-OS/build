@@ -1,0 +1,6 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, build#15). Lancé par daemon(8) (script rc cloison_ntp), à chaque
+# démarrage du démon : si devd a été relancé, le socket exposé à mgmt n'est plus le bon, et ntpd-rs
+# s'arrête sans lui (ADR-0030).
+/usr/local/sbin/cloison-enclave devd || exit 1
+exec /usr/sbin/jexec -U ntpd mgmt /usr/local/bin/ntp-daemon -c {{ cloison_enclaves_ntp_conf }}

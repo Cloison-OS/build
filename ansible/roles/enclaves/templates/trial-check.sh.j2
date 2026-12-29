@@ -1,0 +1,94 @@
+# Contrôles de l'essai des Enclaves pendant la préparation (build#27, build#15). Inclus dans une
+# tâche ; tous les écarts sont relevés avant l'échec.
+set -u -o pipefail
+ifn={{ cloison_enclaves_trial_interface }}
+left=""
+ko() { left="$left $*"; }
+# attendre <secondes> <commande…>
+attendre() { local n=$1; shift; until "$@" >/dev/null 2>&1; do n=$((n - 1)); [ $n -gt 0 ] || return 1; sleep 1; done; }
+
+# 1. Les deux jails sont en place ; l'hôte ne voit plus l'interface.
+for e in mgmt edge; do jls -j $e jid >/dev/null || ko "jail-absente:$e"; done
+grep -q '"status": *"failed"' {{ cloison_enclaves_run_dir }}/enclaves/state.json && ko enclave-en-échec
+ifconfig $ifn >/dev/null 2>&1 && ko "interface-visible-de-l'hôte:$ifn"
+
+# 2. Racines en lecture seule, aucun périphérique pf dans les jails.
+for e in mgmt edge; do
+  mount -p | awk -v r={{ cloison_enclaves_run_dir }}/jails/$e '$2 == r { f = ($4 ~ /(^|,)ro(,|$)/) } END { exit !f }' || ko "racine-inscriptible:$e"
+  [ -e {{ cloison_enclaves_run_dir }}/jails/$e/dev/pf ] && ko "dev-pf-visible:$e"
+done
+# Répertoire du socket d’observation, écrit par mgmt et parcouru par l’API : tmpfs à lui, où l’hôte
+# ne suit aucun lien (nosymfollow). Ancres DNSSEC : seul root traverse le répertoire parent.
+mount -p | awk '$2 == "{{ cloison_enclaves_run_dir }}/ntp" && $3 == "tmpfs" && $4 ~ /(^|,)nosymfollow(,|$)/ { f = 1 } END { exit !f }' || ko ntp-sans-nosymfollow
+[ "$(stat -f '%Su %Lp' {{ cloison_enclaves_anchors_dir }})" = "root 700" ] || ko ancres-ouvertes
+
+# 3. Services démarrés, puis identités : aucun processus root dans les jails, sauf dhclient ;
+#    aucun processus dans edge.
+attendre 30 sockstat -q -4l -j mgmt -p 53 || ko résolveur-absent
+ecoute() { sockstat -qwn -46l -j "$1" 2>/dev/null | awk '{ print $1, $2, $5, $6 }' | sort -u; }
+attendre 60 sh -c "sockstat -q -4l -j mgmt -p {{ cloison_relay_port }} | grep -q ." || ko relais-absent
+attendre 30 test -S {{ cloison_enclaves_dns_socket }} || ko relais-dns-absent
+attendre 30 test -S {{ cloison_enclaves_run_dir }}/ntp/observe || ko démon-de-temps-absent
+root=$(ps -J mgmt -o user= -o comm= | awk '$1 == "root" && $2 != "dhclient"' | xargs)
+[ -z "$root" ] || ko "root-dans-mgmt:$(echo $root | tr ' ' :)"
+[ -z "$(ps -J edge -o pid= | xargs)" ] || ko processus-dans-edge
+for p in unbound:local-unbound ntpd:ntp-daemon {{ cloison_relay_user }}:cloison-relayd; do
+  ps -J mgmt -o user= -o comm= | awk -v p="$p" '$1 ":" $2 == p { f = 1 } END { exit !f }' || ko "processus-absent:$p"
+done
+
+# 4. Écoutes : dans mgmt, le port d'administration et le résolveur sur 127.0.0.1 ; rien dans edge ;
+#    dans l'hôte, sshd seul (retiré par finalize). Uid en chiffres : la jail ne nomme pas tous les
+#    comptes. sockstat coupe les noms de programmes à dix caractères.
+addr=$(awk -F'"' '/"addresses"/ { f = 1 } f && $0 ~ /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\// { for (i = 1; i <= NF; i++) if ($i ~ /^10\./) { sub(/\/.*/, "", $i); print $i; exit } }' {{ cloison_enclaves_run_dir }}/enclaves/state.json)
+[ -n "$addr" ] || ko adresse-de-mgmt-inconnue
+ecoute mgmt | while read -r u c p l; do
+  case "$u $c $p $l" in
+  "$(id -u {{ cloison_relay_user }}) cloison-re tcp4 $addr:{{ cloison_relay_port }}"|"59 local-unbo tcp4 127.0.0.1:53"|"59 local-unbo udp4 127.0.0.1:53") ;;
+  "123 ntp-daemon udp"[46]" "*) ;;                     # sockets clients du démon de temps
+  "59 local-unbo udp"[46]" "*) ;;
+  "65 dhclient "*|"0 dhclient "*) ;;
+  *) echo "mgmt:$u:$c:$p:$l" ;;
+  esac
+done > /tmp/.ecoutes
+[ -z "$(ecoute edge)" ] || ecoute edge | tr ' ' : | sed 's/^/edge:/' >> /tmp/.ecoutes
+sockstat -qw -46l -j 0 | awk '$2 !~ /^sshd/ { print "system:" $1 ":" $2 ":" $5 ":" $6 }' >> /tmp/.ecoutes
+[ -s /tmp/.ecoutes ] && ko "écoutes-inattendues:$(xargs < /tmp/.ecoutes | tr ' ' ,)"
+rm -f /tmp/.ecoutes
+
+# 5. Résolveur, par le relais DNS : nom local, donc sans dépendre du réseau.
+dns() { printf "$1" | nc -U -N -w 8 {{ cloison_enclaves_dns_socket }} | od -An -v -tx1 | tr -d ' \n'; }
+r=$(dns '\000\033\022\064\000\000\000\001\000\000\000\000\000\000\011localhost\000\000\001\000\001')
+case "$r" in ????12348??0*) ;; *) ko "résolution-locale:${r:-aucune-réponse}" ;; esac
+# Nom externe, par DNS over TLS : relevé, sans bloquer (réseau de la VM).
+r=$(dns '\000\030\022\065\001\040\000\001\000\000\000\000\000\000\003fdn\002fr\000\000\001\000\001')
+case "$r" in
+????123581a0*|????123585a0*) echo "DNS over TLS : réponse validée (DNSSEC)" ;;
+*) echo "DNS over TLS : pas de réponse validée (${r:-aucune réponse})" ;;
+esac
+
+# 6. Certificat de l'API : il porte l'adresse de mgmt. L'hôte n'atteint pas mgmt par le réseau :
+#    un relais provisoire, sur l'interface de SSH, sert la même API le temps du contrôle.
+hif=$(ifconfig -l ether | tr ' ' '\n' | grep -v '^epair' | head -n 1)
+hip=$(ifconfig "$hif" | awk '$1 == "inet" { print $2; exit }')
+/usr/local/sbin/cloison-relayd -interface "$hif" -port {{ cloison_relay_port }} -user {{ cloison_relay_user }} \
+  -upstream {{ cloison_enclaves_run_dir }}/api/api.sock >/dev/null 2>&1 &
+relais=$!
+cert() {
+  openssl s_client -connect "$hip:{{ cloison_relay_port }}" -CAfile /var/db/cloison-api/root.crt \
+    -verify_return_error -verify_ip "$addr" </dev/null 2>&1 | grep 'Verify return code: 0 (ok)' >/dev/null
+}
+attendre 30 cert || ko certificat-de-l-API
+kill $relais; wait $relais 2>/dev/null
+
+# 7. Journaux des démons des jails, dans le syslog de l'hôte.
+for t in cloison-unbound cloison-ntp; do grep -q " $t\[" /var/log/daemon.log || ko "journal-absent:$t"; done
+
+# 8. Heure : sources NTS relevées, sans bloquer (réseau de la VM, serveurs publics).
+printf '[observability]\nobservation-path = "%s"\n[[source]]\nmode = "nts"\naddress = "localhost"\n' \
+  {{ cloison_enclaves_run_dir }}/ntp/observe > /tmp/.ntp-ctl.toml
+sleep 20
+ntp-ctl -c /tmp/.ntp-ctl.toml status 2>&1 | sed 's/^/NTS : /'
+rm -f /tmp/.ntp-ctl.toml
+
+[ -z "$left" ] || { echo "ESSAI DES ENCLAVES :$left"; exit 1; }
+echo "Enclaves mgmt et edge créées, services et écoutes conformes ($addr)"

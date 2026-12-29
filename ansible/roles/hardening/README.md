@@ -26,7 +26,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R9 Options noyau | I | A | `security.bsd.*` (visibilité des processus, msgbuf, kenv, mlock), `kern.randompid`, pas de vidage mémoire ; aucun vidage noyau sur disque (`dumpdev=NO`, aucun `dumpdev` dans `loader.conf`, `dumpon -l` = `/dev/null`, contrôle bloquant) |
 | R10 Interdire le chargement de modules | R | A | `kern_securelevel=1` en fin de démarrage (2+ en Locked) |
 | R11 Yama (ptrace) | I | A | `security.bsd.unprivileged_proc_debug=0` |
-| R12 Réseau IPv4 | I | A | Pas de redirections ni de routage par la source, `blackhole`, `random_id`, `drop_synfin` |
+| R12 Réseau IPv4 | I | A | Aussi posé dans chaque jail par `cloison-enclave` (non hérité). Pas de redirections ni de routage par la source, `blackhole`, `random_id`, `drop_synfin` |
 | R13 IPv6 | I | P | Conservé (routeur IPv6) mais durci : `ip6.redirect=0`, `icmp6.rediraccept=0` |
 | R14 Systèmes de fichiers | I | A | `hardlink_check_uid/gid=1` |
 | R15–R27 Options de compilation noyau | R/E | C | Équivalents FreeBSD (`src.conf`, noyau) : Locked, patchset (ADR-0011) |
@@ -60,14 +60,14 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R67 PAM authentification distante | I | N | Pas d'annuaire distant via PAM ; SSO via l'API (ADR-0018) |
 | R68 Mots de passe stockés | M | A | `sha512` (`login.conf`) ; argon2id pour les comptes de l'API (ADR-0018) |
 | R69–R70 Bases utilisateur distantes | I | N | Idem R67 |
-| R71 Journalisation | R | P | `syslogd -ss`, journaux lisibles par root seulement ; export distant à prévoir |
+| R71 Journalisation | R | P | `syslogd -ss`, journaux lisibles par root seulement ; démons des jails journalisés par l'hôte, sans réseau (rôle `enclaves`) ; export distant à prévoir |
 | R72 Journaux dédiés par service | R | C | Démons CloisonOS |
 | R73 Journaliser l'activité (auditd) | R | A | Audit BSM natif : `auditd`, classes `lo,aa,ad,ex`, arguments journalisés |
 | R74–R75 Messagerie locale | I | P | `sendmail` retiré ; `dma` sans écoute réseau ; alias à définir |
 | R76–R77 Scellement et intégrité | E | C | Racine ZFS en lecture seule et `mtree` signé (Locked) |
-| R78 Cloisonner les services réseau | R | C | Enclaves (ADR-0004, ADR-0025) |
+| R78 Cloisonner les services réseau | R | A | Jails VNET `mgmt` et `edge`, hôte sans réseau (rôle `enclaves`, ADR-0025) |
 | R79 Durcir les services exposés | I | A | **Aucun SSH dans l'image** : paquet retiré par le rôle `finalize` (ADR-0029). Sur le banc seulement : clé publique seule, populations (fédérés P-256, locaux P-384, services P-521 ou RSA 4096), pas d'Ed25519, clé d'hôte P-384 (ADR-0027) |
-| R80 Surface d'attaque réseau | M | P | `syslogd` sans socket réseau ; aucun SSH dans l'image (ADR-0029) ; sur le banc, seul sshd écoute. Exposition de l'API dans l'enclave `mgmt` : rôle réseau |
+| R80 Surface d'attaque réseau | M | P | `syslogd` sans socket réseau ; aucun SSH dans l'image (ADR-0029) ; aucun port ouvert dans l'hôte, l'API n'est exposée que dans `mgmt` (rôle `enclaves`) ; sur le banc, sshd et le relais de l'API |
 | Hors guide : swap chiffrée | — | A | Complément CloisonOS (build#35) : chaque swap de `fstab` passe par son périphérique `.eli`, attaché à chaque démarrage par `geli onetime` (clé aléatoire jamais écrite, perdue à l'arrêt), AES-256 en XTS, secteurs de 4 Kio ; contrôle bloquant (`fstab`, `geli list` : `ONETIME`, algorithme, longueur de clé). Voir ci-dessous |
 
 ## Points à valider

@@ -1,0 +1,9 @@
+# Géré par Ansible (rôle ntp, ADR-0031) : noms de la jail mgmt.
+127.0.0.1	localhost
+::1	localhost
+# Serveurs NTS : l'heure ne dépend pas du DNS au démarrage.
+{% for name, addresses in cloison_ntp_nts_static_addresses.items() %}
+{% for address in addresses %}
+{{ address }}	{{ name }}
+{% endfor %}
+{% endfor %}

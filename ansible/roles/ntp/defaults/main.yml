@@ -13,7 +13,7 @@ cloison_ntp_nts_servers:
   - ntp4.rdem-systems.com
   - ntp5.rdem-systems.com
   - ntp6.rdem-systems.com
-# Adresses des serveurs NTS, inscrites dans /etc/hosts : l'heure ne dépend pas du DNS
+# Adresses des serveurs NTS, inscrites dans le /etc/hosts de mgmt : l'heure ne dépend pas du DNS
 # au démarrage (ADR-0031). Le certificat NTS-KE reste vérifié sur le nom. Un serveur
 # absent de cette table est résolu par le DNS.
 cloison_ntp_nts_static_addresses:
@@ -28,3 +28,5 @@ cloison_ntp_minimum_agreeing_sources: 3
 # Seuils de pas de l'horloge (secondes) : au-delà, ntpd-rs refuse de régler l'heure.
 cloison_ntp_single_step_panic_threshold: 1800
 cloison_ntp_startup_step_panic_backward: 86400
+# Fichiers propres aux Enclaves (rôle enclaves).
+cloison_enclaves_conf_dir: /usr/local/etc/cloison/enclaves

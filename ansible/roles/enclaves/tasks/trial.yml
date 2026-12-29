@@ -1,0 +1,96 @@
+---
+# Essai pendant la préparation (build#27) : les mêmes scripts rc et les mêmes racines que dans
+# l'image, avec une seule interface, libre, donnée à mgmt. SSH reste sur l'autre, dans l'hôte.
+# Rien n'est activé au démarrage ; tout est défait à la fin, même en cas d'échec, et le rôle
+# finalize contrôle qu'il n'en reste rien.
+- name: Essai - l'interface donnée à mgmt n'est pas celle de SSH
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    ifconfig {{ cloison_enclaves_trial_interface }} >/dev/null
+    addrs=$(ifconfig {{ cloison_enclaves_trial_interface }} | awk '$1 == "inet" || $1 == "inet6" { sub(/%.*/, "", $2); print $2 }')
+    for a in $(sockstat -46cq -p 22 | awk '{ sub(/:22$/, "", $6); print $6 }' | sort -u); do
+      ! echo "$addrs" | grep -qxF "$a" || { echo "SSH passe par {{ cloison_enclaves_trial_interface }} ($a)"; exit 1; }
+    done
+  args:
+    executable: /bin/sh
+  changed_when: false
+
+- name: Essai des Enclaves
+  vars:
+    trial_driver: "{{ cloison_enclaves_trial_interface | regex_replace('[0-9]+$', '') }}"
+    trial_unit: "{{ cloison_enclaves_trial_interface | regex_search('[0-9]+$') }}"
+    trial_mac: "{{ ansible_facts[cloison_enclaves_trial_interface]['macaddress'] | lower }}"
+  block:
+    - name: Essai - modules du noyau (chargés par loader.conf dans l'image)
+      ansible.builtin.command: kldload -n {{ (cloison_enclaves_modules + ['mac_ntpd']) | join(' ') }}
+      changed_when: true
+
+    - name: Essai - attribution d'une interface à mgmt
+      ansible.builtin.template:
+        src: interfaces.json.j2
+        dest: /var/db/cloison-init/interfaces.json
+        owner: root
+        group: wheel
+        mode: "0600"
+
+    - name: Essai - créer les Enclaves, démarrer leurs services
+      ansible.builtin.shell: |
+        set -eu
+        service cloison_enclave onestart
+        # Le certificat de l’API reprend l’adresse de mgmt, lue dans l’état des Enclaves.
+        service cloison_secretd restart
+        service cloison_apid restart
+        for s in {{ cloison_enclaves_services | join(' ') }}; do service $s onestart; done
+      args:
+        executable: /bin/sh
+      changed_when: true
+
+    - name: Essai - contrôles (bloquant)
+      ansible.builtin.shell: "{{ lookup('ansible.builtin.template', 'trial-check.sh.j2') }}"
+      args:
+        executable: /bin/sh
+      register: enclaves_trial
+      changed_when: false
+
+    - name: Essai - résultat
+      ansible.builtin.debug:
+        msg: "{{ enclaves_trial.stdout_lines }}"
+
+  always:
+    - name: Essai - journal des Enclaves et de leurs démons
+      ansible.builtin.shell: |
+        set -u -o pipefail
+        cat /var/run/cloison/enclaves/state.json
+        grep -hE 'cloison-(enclave|unbound|ntp|dnsrelay|relayd)' /var/log/daemon.log /var/log/auth.log | tail -n 40
+      args:
+        executable: /bin/sh
+      register: enclaves_trial_log
+      changed_when: false
+      failed_when: false
+
+    - name: Essai - journal
+      ansible.builtin.debug:
+        msg: "{{ enclaves_trial_log.stdout_lines }}"
+
+    # Interfaces rendues à l'hôte, désactivées ; ni jail, ni montage, ni processus, ni état.
+    - name: Essai - tout défaire (bloquant)
+      ansible.builtin.shell: |
+        set -u -o pipefail
+        service cloison_enclave onestop
+        rm -rf /var/db/cloison-init/interfaces.json /var/db/cloison-init/enclave-ids.json \
+          /var/run/cloison/enclaves {{ cloison_enclaves_anchors_dir }}
+        left=""
+        [ -z "$(jls name)" ] || left="$left jails:$(jls name | xargs)"
+        [ -z "$(mount -p | awk 'index($2, "{{ cloison_enclaves_run_dir }}/") == 1')" ] || left="$left montages"
+        ifconfig epair0a >/dev/null 2>&1 && left="$left lien"
+        pgrep -x 'local-unbound|ntp-daemon|cloison-relayd' >/dev/null && left="$left démons"
+        [ -z "$(ifconfig {{ cloison_enclaves_trial_interface }} | grep -E '<UP|inet')" ] ||
+          left="$left {{ cloison_enclaves_trial_interface }}-active"
+        [ -z "$left" ] || { echo "ESSAI DES ENCLAVES, RESTES :$left"; exit 1; }
+        # Points de montage vides, une fois rien de monté : recréés par cloison-enclave.
+        d={{ cloison_enclaves_run_dir }}/jails
+        [ ! -d "$d" ] || find -x "$d" -depth -type d -empty -delete
+        [ ! -d "$d" ] || { echo "ESSAI DES ENCLAVES : $d non vide"; exit 1; }
+      args:
+        executable: /bin/sh
+      changed_when: true

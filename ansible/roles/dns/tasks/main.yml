@@ -10,55 +10,59 @@
     fail_msg: Résolveurs DoT ou ancres DNSSEC incomplets (rôle dns, ADR-0031).
     quiet: true
 
-# dhclient passe par resolvconf (sinon il écrit resolv.conf lui-même) : resolvconf est
-# désactivé ici, donc ni DHCP ni les annonces IPv6 ne remplacent le résolveur local.
-- name: Empêcher resolvconf de réécrire resolv.conf
-  ansible.builtin.template:
-    src: resolvconf.conf.j2
-    dest: /etc/resolvconf.conf
+# Le résolveur tourne dans la jail mgmt (rôle enclaves) : ce rôle ne pose que ses fichiers, repris
+# dans la racine de la jail. Pendant la préparation, la VM garde les résolveurs de son réseau.
+- name: Répertoires de la configuration de mgmt
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
     owner: root
     group: wheel
-    mode: "0644"
+    mode: "0755"
+  loop:
+    - "{{ cloison_enclaves_conf_dir }}/mgmt/etc/unbound"
 
-# Posées une seule fois : unbound met ensuite le fichier à jour (RFC 5011). Sans ce
-# fichier, le script rc irait chercher l'ancre en clair (local-unbound-anchor).
+# Modèle, en lecture seule dans la jail : unbound le copie au premier démarrage, puis tient sa
+# copie à jour (RFC 5011).
 - name: Ancres de confiance DNSSEC de la racine
   ansible.builtin.template:
     src: root.key.j2
-    dest: /var/unbound/root.key
-    owner: unbound
-    group: unbound
-    mode: "0644"
-    force: false
+    dest: "{{ cloison_enclaves_conf_dir }}/mgmt/etc/unbound/root.key"
+    owner: root
+    group: wheel
+    mode: "0444"
 
-- name: Configuration local-unbound (DoT seulement, sans repli)
+- name: Configuration du résolveur (DoT seulement, sans repli)
   ansible.builtin.template:
     src: unbound.conf.j2
-    dest: /var/unbound/unbound.conf
+    dest: "{{ cloison_enclaves_conf_dir }}/mgmt/etc/unbound/unbound.conf"
     owner: root
     group: wheel
-    mode: "0644"
-    validate: /usr/sbin/local-unbound-checkconf %s
-  register: dns_conf
+    mode: "0444"
 
-- name: Activer et démarrer local-unbound
-  ansible.builtin.service:
-    name: local_unbound
-    enabled: true
-    state: started
-  register: dns_started
-
-- name: Redémarrer local-unbound (configuration modifiée)
-  ansible.builtin.service:
-    name: local_unbound
-    state: restarted
-  when: dns_conf.changed and not dns_started.changed
-
-# En dernier : le résolveur local répond avant que resolv.conf ne pointe sur lui.
-- name: Résolveur local seul dans resolv.conf
+- name: Résolveur local seul dans le resolv.conf de mgmt
   ansible.builtin.template:
     src: resolv.conf.j2
-    dest: /etc/resolv.conf
+    dest: "{{ cloison_enclaves_conf_dir }}/mgmt/etc/resolv.conf"
     owner: root
     group: wheel
-    mode: "0644"
+    mode: "0444"
+
+# Même configuration, chemins de la jail remplacés : local-unbound-checkconf les veut présents.
+- name: Contrôle - configuration du résolveur valide
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    d=$(mktemp -d /var/tmp/unbound.XXXXXX)
+    trap 'rm -rf "$d"' EXIT
+    cp {{ cloison_enclaves_conf_dir }}/mgmt/etc/unbound/root.key "$d/root.key"
+    sed -e "s|/var/db/unbound/|$d/|" -e "s|/var/run/unbound|$d|" \
+      {{ cloison_enclaves_conf_dir }}/mgmt/etc/unbound/unbound.conf > "$d/unbound.conf"
+    /usr/sbin/local-unbound-checkconf "$d/unbound.conf"
+  args:
+    executable: /bin/sh
+  changed_when: false
+
+- name: Résolveur de la base désactivé dans l'hôte
+  community.general.sysrc:
+    name: local_unbound_enable
+    value: "NO"

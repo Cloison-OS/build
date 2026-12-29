@@ -1,0 +1,32 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, build#15).
+#
+# PROVIDE: cloison_dnsrelay
+# REQUIRE: cloison_unbound syslogd
+# BEFORE: LOGIN
+# KEYWORD: nojail shutdown
+#
+# Relais DNS (ADR-0031) : donne à system, sans réseau, le résolveur de mgmt par un socket Unix
+# réservé au groupe {{ cloison_api_user }}. Même binaire que le relais de l'API, second processus : il pose son
+# socket, entre dans mgmt, passe sous {{ cloison_relay_user }} puis en mode capacité.
+
+. /etc/rc.subr
+
+name="cloison_dnsrelay"
+desc="Relais DNS de system vers mgmt"
+rcvar="cloison_dnsrelay_enable"
+load_rc_config $name
+: ${cloison_dnsrelay_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -T cloison-dnsrelay -r -R {{ cloison_enclaves_restart_delay }} -P ${pidfile} /usr/local/sbin/cloison-relayd -jail mgmt -user {{ cloison_relay_user }} -dns-listen {{ cloison_enclaves_dns_socket }} -dns-group {{ cloison_api_user }}"
+start_precmd="${name}_prestart"
+
+cloison_dnsrelay_prestart()
+{
+	jls -j mgmt jid >/dev/null 2>&1 || { warn "Enclave mgmt absente : non démarré"; return 1; }
+}
+
+run_rc_command "$1"

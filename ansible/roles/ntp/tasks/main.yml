@@ -31,7 +31,6 @@
   community.general.pkgng:
     name: ntpd-rs
     state: present
-  register: ntp_pkg
 
 # securelevel 1 (rôle hardening) : plus de kldload après le démarrage. Le module MAC
 # mac_ntpd, chargé au boot, permet à ntpd-rs de régler l'horloge sous l'utilisateur ntpd.
@@ -41,45 +40,38 @@
     regexp: '^mac_ntpd_load='
     line: 'mac_ntpd_load="YES"'
 
-- name: Adresses des serveurs NTS dans /etc/hosts (heure indépendante du DNS)
-  ansible.builtin.blockinfile:
-    path: /etc/hosts
-    marker: "# {mark} serveurs NTS (rôle ntp, ADR-0031)"
-    block: |
-      {% for name, addresses in cloison_ntp_nts_static_addresses.items() %}
-      {% for address in addresses %}
-      {{ address }}	{{ name }}
-      {% endfor %}
-      {% endfor %}
-    state: "{{ 'present' if cloison_ntp_nts_static_addresses else 'absent' }}"
+# Le démon tourne dans la jail mgmt (rôle enclaves) : ce rôle ne pose que ses fichiers, repris
+# dans la racine de la jail.
+- name: Répertoires de la configuration de mgmt
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+  loop:
+    - "{{ cloison_enclaves_conf_dir }}/mgmt/etc"
+    - "{{ cloison_enclaves_conf_dir }}/mgmt/usr/local/etc/ntpd-rs"
+
+- name: Noms de mgmt, dont les serveurs NTS (heure indépendante du DNS)
+  ansible.builtin.template:
+    src: hosts.j2
+    dest: "{{ cloison_enclaves_conf_dir }}/mgmt/etc/hosts"
+    owner: root
+    group: wheel
+    mode: "0444"
 
 - name: Configuration ntpd-rs (sources NTS uniquement)
   ansible.builtin.template:
     src: ntp.toml.j2
-    dest: /usr/local/etc/ntpd-rs/ntp.toml
+    dest: "{{ cloison_enclaves_conf_dir }}/mgmt/usr/local/etc/ntpd-rs/ntp.toml"
     owner: root
     group: wheel
-    mode: "0644"
+    mode: "0444"
     validate: /usr/local/bin/ntp-ctl validate -c %s
-  register: ntp_conf
 
-- name: Rotation du journal
-  ansible.builtin.template:
-    src: newsyslog.conf.j2
-    dest: /etc/newsyslog.conf.d/ntpd-rs.conf
-    owner: root
-    group: wheel
-    mode: "0644"
-
-- name: Activer et démarrer ntpd-rs
-  ansible.builtin.service:
-    name: ntp_daemon
-    enabled: true
-    state: started
-  register: ntp_started
-
-- name: Redémarrer ntpd-rs (configuration ou paquet modifiés)
-  ansible.builtin.service:
-    name: ntp_daemon
-    state: restarted
-  when: (ntp_conf.changed or ntp_pkg.changed) and not ntp_started.changed
+# Le script du paquet lancerait le démon dans l'hôte, qui n'a pas de réseau.
+- name: Service du paquet désactivé dans l'hôte
+  community.general.sysrc:
+    name: ntp_daemon_enable
+    value: "NO"

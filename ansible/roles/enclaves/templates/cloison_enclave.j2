@@ -1,0 +1,75 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, build#27).
+#
+# PROVIDE: cloison_enclave
+# REQUIRE: FILESYSTEMS cleanvar sysctl cloison_init
+# BEFORE: netif
+# KEYWORD: nojail shutdown
+#
+# cloison-enclave : crée les jails VNET mgmt et edge avant tout réseau, d'après l'attribution des
+# interfaces écrite par cloison-init (ADR-0025). Aucun processus ne reste. En cas d'échec, tout est
+# défait, l'administration reste fermée et la console affiche la cause.
+#
+#   service cloison_enclave restart   refait les Enclaves, avec leurs services
+#   service cloison_enclave refresh   relève l'état (cron, chaque minute)
+#   service cloison_enclave rules     affiche les règles pf qui seraient posées
+
+. /etc/rc.subr
+
+name="cloison_enclave"
+desc="Enclaves par défaut (jails mgmt et edge)"
+rcvar="cloison_enclave_enable"
+load_rc_config $name
+: ${cloison_enclave_enable:="NO"}
+
+tool=/usr/local/sbin/cloison-enclave
+start_cmd="${name}_start"
+stop_cmd="${name}_stop"
+status_cmd="${name}_status"
+refresh_cmd="$tool -restart {{ cloison_enclaves_restart_services | join(',') }} refresh"
+rules_cmd="$tool rules"
+extra_commands="status refresh rules"
+
+cloison_enclave_start()
+{
+	local s
+
+	if ! $tool up; then
+		warn "Enclaves non créées : administration fermée, cause sur la console et dans auth.log"
+		return 1
+	fi
+	# Au démarrage de l'appliance, rc lance ces services lui-même, à leur tour.
+	[ "$autoboot" = yes ] && return 0
+	for s in {{ cloison_enclaves_services | join(' ') }}; do
+		service $s quietstart
+	done
+	return 0
+}
+
+cloison_enclave_stop()
+{
+	local s
+
+	# Leurs superviseurs sont dans l'hôte : sans cet arrêt, ils relanceraient les démons.
+	for s in {{ cloison_enclaves_services | reverse | join(' ') }}; do
+		service $s onestatus >/dev/null 2>&1 && service $s onestop
+	done
+	$tool down
+}
+
+cloison_enclave_status()
+{
+	local e rc=0
+
+	for e in mgmt edge; do
+		if jls -j $e jid >/dev/null 2>&1; then
+			echo "Enclave $e en place."
+		else
+			echo "Enclave $e absente."
+			rc=1
+		fi
+	done
+	return $rc
+}
+
+run_rc_command "$1"

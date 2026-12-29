@@ -1,15 +1,19 @@
 # Géré par Ansible (rôle dns, ADR-0031) : DNS over TLS seulement, validation DNSSEC locale.
+# Lu dans la jail mgmt, dont la racine est en lecture seule : l'état va dans /var/run/unbound
+# (tmpfs) et /var/db/unbound (ancres, répertoire de l'hôte monté par cloison-enclave).
 server:
         username: unbound
-        directory: /var/unbound
-        chroot: /var/unbound
-        pidfile: /var/run/local_unbound.pid
-        # Écoute locale seulement (127.0.0.1 et ::1, valeur par défaut d'unbound).
+        directory: /var/run/unbound
+        # La jail tient lieu de chroot.
+        chroot: ""
+        pidfile: /var/run/unbound/unbound.pid
+        # Écoute locale de la jail seulement ; system passe par le relais DNS (cloison_dnsrelay).
         interface: 127.0.0.1
-        interface: ::1
+        # Journal sur la sortie d'erreur, que daemon(8) envoie au syslog de l'hôte.
+        use-syslog: no
+        logfile: ""
         # Validation DNSSEC locale : le bit AD des résolveurs amont n'est pas cru.
-        auto-trust-anchor-file: /var/unbound/root.key
-        # Lu au démarrage, avant le chroot.
+        auto-trust-anchor-file: /var/db/unbound/root.key
         tls-cert-bundle: /etc/ssl/cert.pem
         hide-identity: yes
         hide-version: yes
@@ -27,8 +31,7 @@ forward-zone:
 {% endfor %}
 {% endfor %}
 
-# Contrôle local par socket, utilisé par le script rc (local-unbound-control status).
+# Aucun canal de contrôle : personne ne s'en sert, et l'hôte n'a pas à joindre un socket que la
+# jail contrôle. L'état du résolveur se lit par le relais (route d'état).
 remote-control:
-        control-enable: yes
-        control-interface: /var/run/local_unbound.ctl
-        control-use-cert: no
+        control-enable: no

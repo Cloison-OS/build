@@ -1,7 +1,8 @@
 ---
-# Résolution DNS de la plateforme (ADR-0031) : DNS over TLS seulement, TCP 853.
+# Résolution DNS de la plateforme (ADR-0031) : DNS over TLS seulement, TCP 853, dans la jail mgmt.
 # Résolveurs par défaut : FDN (AS20766). Le nom sert à vérifier le certificat.
-# Sortie autorisée par défaut : ces deux /32 et ces deux /128, en TCP 853.
+# Sortie autorisée par défaut : ces deux /32 et ces deux /128, en TCP 853. pf les autorise dans
+# les jails depuis une liste compilée dans cloison-enclave : en changer ici ne suffit pas.
 cloison_dns_dot_resolvers:
   - name: ns0.fdn.fr
     addresses: [80.67.169.12, "2001:910:800::12"]
@@ -12,3 +13,5 @@ cloison_dns_dot_resolvers:
 cloison_dns_root_trust_anchors:
   - ". IN DS 20326 8 2 E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683457104237C7F8EC8D"
   - ". IN DS 38696 8 2 683D2D0ACB8C9B712A1948B27F741219298D0A450D612C483AF444A4C0FB2B16"
+# Fichiers propres aux Enclaves (rôle enclaves).
+cloison_enclaves_conf_dir: /usr/local/etc/cloison/enclaves

@@ -1,0 +1,177 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, build#27).
+#
+# cloison-enclave-roots : racines minimales des jails mgmt et edge (ADR-0025, révision du
+# 2026-12-28), à partir d'une liste fermée de fichiers de l'hôte et de leurs bibliothèques.
+#
+#   cloison-enclave-roots build   construit les racines, puis remplace celles en place
+#   cloison-enclave-roots check   reconstruit à part et compare : code 1 si elles diffèrent
+#
+# Les racines sont des copies : après toute mise à jour de paquets, « build » les refait, Enclaves
+# arrêtées (service cloison_enclave stop) ou dans l'environnement de démarrage mis à jour
+# (chroot). « check » dit si elles suivent les paquets installés.
+set -eu -o pipefail
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+LC_ALL=C
+export PATH LC_ALL
+umask 022
+
+ROOTS={{ cloison_enclaves_roots }}
+CONF={{ cloison_enclaves_conf_dir }}
+
+fail() { echo "RACINES DES ENCLAVES : $*" >&2; exit 1; }
+
+lists() {
+	dirs='{{ cloison_enclaves_dirs_common | join(' ') }}'
+	files='{{ cloison_enclaves_files_common | join(' ') }}'
+	accounts='{{ cloison_enclaves_accounts_common | join(' ') }}'
+	groups='{{ cloison_enclaves_groups_common | join(' ') }}'
+	trees=''
+	case "$1" in
+	mgmt)
+		dirs="$dirs {{ cloison_enclaves_dirs_mgmt | join(' ') }}"
+		files="$files {{ cloison_enclaves_files_mgmt | join(' ') }}"
+		accounts="$accounts {{ cloison_enclaves_accounts_mgmt | join(' ') }}"
+		groups="$groups {{ cloison_enclaves_groups_mgmt | join(' ') }}"
+		trees='{{ cloison_enclaves_trees_mgmt | join(' ') }}'
+		;;
+	esac
+}
+
+# put <fichier de l'hôte> <racine> [chemin dans la racine] : contenu seul, sans droits setuid ni
+# drapeaux. install(1) et cp -p reprendraient le schg des bibliothèques de la base, qui empêcherait
+# de refaire la racine.
+put() {
+	local to mode
+
+	[ -f "$1" ] || fail "$1 absent de l'hôte"
+	to=$2/${3:-$1}
+	mode=0444
+	[ -x "$1" ] && mode=0555
+	mkdir -p "$(dirname "$to")"
+	cat "$1" > "$to"
+	chmod $mode "$to"
+}
+
+# needed <fichier> : bibliothèques, d'après l'éditeur de liens dynamiques. Rien pour un script ou
+# un binaire statique.
+needed() {
+	case "$(dd if="$1" bs=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')" in
+	7f454c46) ;;
+	*) return 0 ;;
+	esac
+	case "$1" in */ld-elf.so.1) return 0 ;; esac
+	/libexec/ld-elf.so.1 -f "$1" >/dev/null 2>&1 || :
+	LD_TRACE_LOADED_OBJECTS=1 LD_TRACE_LOADED_OBJECTS_FMT1='%p\n' LD_TRACE_LOADED_OBJECTS_FMT2='%p\n' "$1" |
+		grep -v '^\[' || :
+}
+
+# stage <Enclave> <racine>
+stage() {
+	local f lib l a g t tmp
+
+	lists "$1"
+	mkdir -p "$2"
+	for f in $dirs; do mkdir -p "$2/$f"; done
+	for f in $files; do
+		put "$f" "$2"
+		lib=$(needed "$f")
+		for l in $lib; do
+			case "$l" in /*) ;; *) fail "$f : bibliothèque introuvable ($l)" ;; esac
+			[ -e "$2$l" ] || put "$l" "$2"
+		done
+	done
+	for t in $trees; do
+		[ -e "$t" ] || fail "$t absent de l'hôte"
+		mkdir -p "$2$(dirname "$t")"
+		cp -RP "$t" "$2$t"
+	done
+	# Comptes : sans condensat ni shell. Seule la base publique (pwd.db) est gardée.
+	tmp=$(mktemp -d "$work/comptes.XXXXXX")
+	for a in $accounts; do
+		pw usershow "$a" | awk -F: '{ print $1 ":*:" $3 ":" $4 "::0:0:" $8 ":/nonexistent:/usr/sbin/nologin" }' ||
+			fail "compte $a absent de l'hôte"
+	done > "$tmp/master.passwd"
+	chmod 0600 "$tmp/master.passwd"
+	# root n'a pas de shell : seul avertissement attendu.
+	pwd_mkdb -d "$tmp" "$tmp/master.passwd" 2>"$tmp/err" || fail "comptes : $(cat "$tmp/err")"
+	put "$tmp/pwd.db" "$2" etc/pwd.db
+	for g in $groups; do
+		pw groupshow "$g" | awk -F: '{ print $1 ":*:" $3 ":" }' || fail "groupe $g absent de l'hôte"
+	done > "$tmp/group"
+	put "$tmp/group" "$2" etc/group
+	rm -rf "$tmp"
+	# Configuration propre à l'Enclave.
+	if [ -d "$CONF/$1" ]; then
+		(cd "$CONF/$1" && find . -type f) | while read -r f; do
+			f=${f#./}
+			[ -e "$2/$f" ] && fail "$f : posé deux fois"
+			put "$CONF/$1/$f" "$2" "$f"
+		done
+	fi
+	chown -Rh root:wheel "$2"
+	verify "$1" "$2"
+}
+
+# verify <Enclave> <racine> : ce que la construction ne garantit pas d'elle-même.
+verify() {
+	local bad
+
+	bad=$(find "$2" \( -type f -perm +6000 -o ! -type l -perm +0022 -o ! -type f ! -type d ! -type l \) -print)
+	[ -z "$bad" ] || fail "$1 : droits ou types refusés : $(echo $bad)"
+	bad=$(find "$2" -flags +schg,uchg,sappnd,uappnd -print)
+	[ -z "$bad" ] || fail "$1 : drapeaux : $(echo $bad)"
+	bad=$(find "$2" -type f -perm +0111 | sed "s|^$2||" | while read -r f; do
+		case " $files " in *" $f "*) continue ;; esac
+		case "$f" in /lib/*.so.*|/usr/lib/*.so.*|/usr/local/lib/*.so.*) continue ;; esac
+		echo "$f"
+	done)
+	[ -z "$bad" ] || fail "$1 : exécutables hors de la liste : $(echo $bad)"
+	bad=$(find "$2" -type l | while read -r l; do
+		t=$(readlink "$l")
+		case "$t" in /*) t=$2$t ;; *) t=$(dirname "$l")/$t ;; esac
+		t=$(realpath -q "$t") || { echo "$l"; continue; }
+		case "$t" in "$(realpath "$2")"/*) ;; *) echo "$l" ;; esac
+	done)
+	[ -z "$bad" ] || fail "$1 : liens hors de la racine ou rompus : $(echo $bad | cut -c 1-300)"
+}
+
+# summary <racine> : type, propriétaire, droits, cible et empreinte de chaque fichier.
+summary() {
+	mtree -c -n -k type,uid,gid,mode,link,sha256digest -p "$1" | mtree -C -k type,uid,gid,mode,link,sha256digest
+}
+
+work=$(mktemp -d "$(dirname "$ROOTS")/.enclaves.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM HUP
+chmod 0755 "$work"
+
+case "${1:-}" in
+build)
+	mount -p | awk -v r="$ROOTS/" '$3 == "nullfs" && index($1, r) == 1 { f = 1 } END { exit !f }' &&
+		fail "Enclaves en place : service cloison_enclave stop d'abord"
+	for e in mgmt edge; do stage $e "$work/new/$e"; done
+	[ -d "$ROOTS" ] && mv "$ROOTS" "$work/old"
+	mv "$work/new" "$ROOTS"
+	for e in mgmt edge; do
+		echo "$e : $(find "$ROOTS/$e" -type f | wc -l | tr -d ' ') fichiers, $(du -skA "$ROOTS/$e" | cut -f 1) Kio"
+	done
+	;;
+check)
+	for e in mgmt edge; do
+		[ -d "$ROOTS/$e" ] || fail "$ROOTS/$e absente"
+		stage $e "$work/new/$e"
+		summary "$ROOTS/$e" > "$work/a"
+		summary "$work/new/$e" > "$work/b"
+		cmp -s "$work/a" "$work/b" || {
+			diff "$work/a" "$work/b" | sed -n '1,20p' >&2
+			fail "$e ne suit plus les fichiers de l'hôte : à refaire (build)"
+		}
+	done
+	echo "racines à jour"
+	;;
+*)
+	echo "usage : cloison-enclave-roots build | check" >&2
+	exit 2
+	;;
+esac

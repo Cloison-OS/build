@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "instance_id": "essai-preparation",
+  "mode": "single",
+  "interfaces": [
+    {{ {'name': cloison_enclaves_trial_interface, 'driver': trial_driver, 'unit': trial_unit | int, 'mac': trial_mac,
+        'enclave': 'mgmt', 'selector': {'byName': cloison_enclaves_trial_interface}, 'source': 'default'} | to_json }}
+  ],
+  "unassigned": [],
+  "enclaves": [
+    {"name": "system", "default_route": "none"},
+    {"name": "mgmt", "default_route": "gateway", "interface": "{{ cloison_enclaves_trial_interface }}", "dhcp4": true},
+    {"name": "edge", "default_route": "none"}
+  ],
+  "network": [
+    {"name": "{{ cloison_enclaves_trial_interface }}", "dhcp4": true, "addresses": []}
+  ]
+}

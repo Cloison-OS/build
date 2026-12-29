@@ -1,0 +1,144 @@
+---
+- name: Binaire compilé présent (playbooks/helpers.yml)
+  ansible.builtin.stat:
+    path: "{{ cloison_artifacts_dir }}/cloison-enclave"
+  delegate_to: localhost
+  become: false
+  register: enclaves_artifact
+  failed_when: not enclaves_artifact.stat.exists
+
+- name: Binaire cloison-enclave
+  ansible.builtin.copy:
+    src: "{{ cloison_artifacts_dir }}/cloison-enclave"
+    dest: /usr/local/sbin/cloison-enclave
+    owner: root
+    group: wheel
+    mode: "0500"
+
+- name: Contrôle - le binaire répond
+  ansible.builtin.command: /usr/local/sbin/cloison-enclave version
+  register: enclaves_version
+  changed_when: false
+  failed_when: "'cloison-enclave' not in enclaves_version.stdout"
+
+- name: Contrôle - uid et gid imposés par les règles pf des jails
+  ansible.builtin.shell: |
+    set -eu
+    [ "$(id -u {{ item.key }}) $(id -g {{ item.key }})" = "{{ item.value }} {{ item.value }}" ]
+  args:
+    executable: /bin/sh
+  loop: "{{ cloison_enclaves_uids | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} {{ item.value }}"
+  changed_when: false
+
+# securelevel 1 (rôle hardening) : plus de kldload après le démarrage.
+- name: Modules du noyau chargés au démarrage
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^{{ item }}_load='
+    line: '{{ item }}_load="YES"'
+  loop: "{{ cloison_enclaves_modules }}"
+
+- name: Contrôle - tmpfs compris dans le noyau
+  ansible.builtin.command: kldstat -q -m tmpfs
+  changed_when: false
+
+- name: Répertoires des racines et des outils
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+  loop:
+    - "{{ cloison_enclaves_roots | dirname }}"
+    - "{{ cloison_enclaves_roots_tool | dirname }}"
+
+- name: Outils (construction des racines, lanceur du démon de temps)
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: wheel
+    mode: "0555"
+    validate: /bin/sh -n %s
+  loop:
+    - { src: cloison-enclave-roots.j2, dest: "{{ cloison_enclaves_roots_tool }}" }
+    - { src: cloison-ntp.j2, dest: "{{ cloison_enclaves_ntp_launcher }}" }
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Scripts rc
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/etc/rc.d/{{ item }}"
+    owner: root
+    group: wheel
+    mode: "0555"
+    validate: /bin/sh -n %s
+  loop: [cloison_enclave, cloison_unbound, cloison_ntp, cloison_dnsrelay]
+
+# Sans effet tant que cloison_enclave n'est pas activé (rôle finalize).
+- name: Relevé de l'état des Enclaves, chaque minute (cron)
+  ansible.builtin.copy:
+    dest: /etc/cron.d/cloison-enclave
+    content: |
+      # Géré par Ansible (rôle enclaves) : état des Enclaves, dhclient arrêté, adresses changées.
+      SHELL=/bin/sh
+      PATH=/sbin:/bin:/usr/sbin:/usr/bin
+      * * * * * root /usr/local/etc/rc.d/cloison_enclave quietrefresh
+    owner: root
+    group: wheel
+    mode: "0600"
+
+- name: Racines à jour
+  ansible.builtin.command: "{{ cloison_enclaves_roots_tool }} check"
+  register: enclaves_roots_check
+  changed_when: false
+  failed_when: false
+
+- name: Construire les racines des jails
+  ansible.builtin.command: "{{ cloison_enclaves_roots_tool }} build"
+  register: enclaves_roots
+  when: enclaves_roots_check.rc != 0
+  changed_when: true
+
+- name: Racines des jails (journal)
+  ansible.builtin.debug:
+    msg: "{{ enclaves_roots.stdout_lines }}"
+  when: enclaves_roots is not skipped
+
+# Bloquant : une racine construite se refait à l'identique (contenu, droits, liens).
+- name: Contrôle - racines conformes à la liste fermée et aux fichiers de l'hôte
+  ansible.builtin.command: "{{ cloison_enclaves_roots_tool }} check"
+  changed_when: false
+
+- name: Contrôle - ordre de démarrage
+  ansible.builtin.shell: |
+    set -eu -o pipefail
+    # rcorder sort en erreur dès qu'il signale une dépendance sans fournisseur : seul l'ordre compte.
+    order=$(rcorder /etc/rc.d/* /usr/local/etc/rc.d/* 2>/dev/null || true)
+    rank() { echo "$order" | grep -n -x "$1" | cut -d: -f1; }
+    # avant <premier> <second>
+    avant() { [ "$(rank "$1")" -lt "$(rank "$2")" ] || { echo "$1 après $2"; exit 1; }; }
+    l=/usr/local/etc/rc.d
+    avant /etc/rc.d/cleanvar $l/cloison_enclave
+    avant /etc/rc.d/sysctl $l/cloison_enclave
+    avant $l/cloison_init $l/cloison_enclave
+    avant $l/cloison_enclave /etc/rc.d/netif
+    avant $l/cloison_enclave /etc/rc.d/devd
+    avant /etc/rc.d/devd $l/cloison_ntp
+    avant /etc/rc.d/syslogd $l/cloison_unbound
+    avant /etc/rc.d/syslogd $l/cloison_ntp
+    avant $l/cloison_unbound $l/cloison_dnsrelay
+    avant $l/cloison_enclave $l/cloison_secretd
+    avant $l/cloison_dnsrelay $l/cloison_apid
+    avant $l/cloison_apid $l/cloison_relayd
+  args:
+    executable: /bin/sh
+  changed_when: false
+
+- name: Essai des Enclaves dans la VM de préparation
+  ansible.builtin.include_tasks: trial.yml
+  when: cloison_enclaves_trial_interface | length > 0

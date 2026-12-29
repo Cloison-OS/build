@@ -22,6 +22,11 @@ cloison_image_keep_sshd: true
 # Pas de généralisation sur le banc (build#25) : flex0 garde son compte d'automatisation et son état.
 cloison_image_generalize: false
 
+# Pas d'Enclaves sur flex0 : elles prendraient l'interface de SSH. Le relais de l'API y écoute dans
+# l'hôte ; sans la jail mgmt, il n'y a ni résolveur ni démon de temps (route d'état : unhealthy). Les
+# Enclaves s'essaient sur l'image construite (bin/build-image, bin/essai-image).
+cloison_enclaves_enable: false
+
 # Banc : le poste joint l'API par la redirection de QEMU (127.0.0.1:8443 vers le 443 de l'invité).
 # Cette adresse entre dans le certificat de l'API pour que la CLI le vérifie sans autre nom de
 # serveur. Propre au banc : une appliance réelle n'a que son adresse d'administration.

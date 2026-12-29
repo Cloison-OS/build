@@ -5,9 +5,11 @@
 # REQUIRE: NETWORKING cloison_apid
 # KEYWORD: shutdown
 #
-# cloison-relayd : relais L4 de l'API. Démarre en root pour ouvrir le port
-# {{ cloison_relay_port }} sur {{ cloison_mgmt_interface }}, puis passe sous {{ cloison_relay_user }}.
-# N'écoute que sur les adresses de l'interface comprises dans les plages compilées.
+# cloison-relayd : relais L4 de l'API. Démarre en root dans l'hôte, entre dans la jail mgmt pour
+# ouvrir le port {{ cloison_relay_port }}, puis passe sous {{ cloison_relay_user }} et en mode capacité. N'écoute que sur les
+# adresses de mgmt comprises dans les plages compilées ; il attend celle du DHCP.
+#
+# cloison_relayd_listen : « -jail mgmt ». Sur le banc, sans Enclaves : « -interface <interface> ».
 
 . /etc/rc.subr
 
@@ -15,10 +17,20 @@ name="cloison_relayd"
 rcvar="cloison_relayd_enable"
 load_rc_config $name
 : ${cloison_relayd_enable:="NO"}
+: ${cloison_relayd_listen:="-jail mgmt"}
 
 pidfile="/var/run/${name}.pid"
 procname="/usr/sbin/daemon"
 command="/usr/sbin/daemon"
-command_args="-f -S -T cloison-relayd -r -P ${pidfile} /usr/local/sbin/cloison-relayd -interface {{ cloison_mgmt_interface }} -port {{ cloison_relay_port }} -user {{ cloison_relay_user }} -upstream {{ cloison_api_socket_dir }}/api.sock"
+command_args="-f -S -T cloison-relayd -r -P ${pidfile} /usr/local/sbin/cloison-relayd ${cloison_relayd_listen} -port {{ cloison_relay_port }} -user {{ cloison_relay_user }} -upstream {{ cloison_api_socket_dir }}/api.sock"
+start_precmd="${name}_prestart"
+
+cloison_relayd_prestart()
+{
+	case "$cloison_relayd_listen" in
+	"-jail "*) jls -j "${cloison_relayd_listen#-jail }" jid >/dev/null 2>&1 ||
+		{ warn "Enclave absente : administration fermée"; return 1; } ;;
+	esac
+}
 
 run_rc_command "$1"
