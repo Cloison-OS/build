@@ -64,7 +64,8 @@ cloison_enclaves_rc:
   defaultrouter: "NO"
 cloison_enclaves_run_dir: /var/run/cloison
 cloison_enclaves_roots_tool: /usr/local/libexec/cloison-enclave-roots
-cloison_enclaves_loader_modules: [pf, if_epair, nullfs, mac_ntpd]
+cloison_enclaves_loader_modules: [pf, if_epair, nullfs, mac_ntpd, mac_cloisonpf]
+cloison_enclaves_pf_auid: 64001
 # Interface de la VM de préparation qui sert au contrôle « l'hôte ne réactive aucune interface »
 # (rôle enclaves : interface de l'essai, rendue à l'hôte). Vide : contrôle non fait.
 cloison_enclaves_trial_interface: ""

@@ -56,13 +56,16 @@ cloison_enclaves_dirs_mgmt: [var/db/unbound]
 # sur les uid d'unbound et de ntpd (cloison-enclave) : ils sont imposés.
 cloison_enclaves_accounts_common: [root, nobody, _dhcp]
 cloison_enclaves_accounts_mgmt: [unbound, ntpd]
+# Identité d'audit de l'hôte pour mac_cloisonpf : aucun compte ne la porte.
+cloison_enclaves_pf_auid: 64001
 cloison_enclaves_uids: { unbound: 59, ntpd: 123 }
 cloison_enclaves_groups_common: [wheel, nogroup, nobody, _dhcp]
 cloison_enclaves_groups_mgmt: [unbound, ntpd]
 
 # Modules chargés par le chargeur : securelevel 1 interdit de les charger ensuite. mac_ntpd est
 # posé par le rôle ntp ; tmpfs est compris dans le noyau GENERIC (contrôlé).
-cloison_enclaves_modules: [pf, if_epair, nullfs]
+# mac_cloisonpf (/boot/modules) : pf des jails piloté par l'hôte seul.
+cloison_enclaves_modules: [pf, if_epair, nullfs, mac_cloisonpf]
 
 # Ancres DNSSEC, chemins de la jail mgmt : modèle en lecture seule dans sa racine (rôle dns), copié
 # par unbound au premier démarrage, puis tenu à jour (RFC 5011). Dans l'hôte, le répertoire
