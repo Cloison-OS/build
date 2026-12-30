@@ -28,7 +28,7 @@ command="/usr/sbin/daemon"
 # les caractères d'un UUID sont gardés. Vide s'il n'est pas attribué.
 cloison_apid_vm_uuid=$(kenv -q smbios.system.uuid 2>/dev/null | tr -cd '0-9A-Fa-f-' | cut -c 1-36)
 
-command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -data {{ cloison_api_db_dir }} -flavor {{ cloison_flavor_file }} -socket-group {{ cloison_relay_user }} -secretd {{ cloison_api_run_dir }}/secretd.sock -status-unhealthy-code=${cloison_apid_status_unhealthy_code} -status-public=${cloison_apid_status_public} -vm-uuid=${cloison_apid_vm_uuid} -dns-server {{ cloison_api_dns_server }} -ntp-socket {{ cloison_api_ntp_socket }}"
+command_args="-f -S -T cloison-apid -r -u {{ cloison_api_user }} -P ${pidfile} /usr/local/sbin/cloison-apid -socket {{ cloison_api_socket_dir }}/api.sock -authd {{ cloison_api_run_dir }}/authd.sock -data {{ cloison_api_db_dir }} -flavor {{ cloison_flavor_file }} -socket-group {{ cloison_relay_user }} -secretd {{ cloison_api_run_dir }}/secretd.sock -pfd {{ cloison_api_run_dir }}/pfd.sock -status-unhealthy-code=${cloison_apid_status_unhealthy_code} -status-public=${cloison_apid_status_public} -vm-uuid=${cloison_apid_vm_uuid} -dns-server {{ cloison_api_dns_server }} -ntp-socket {{ cloison_api_ntp_socket }}"
 start_precmd="${name}_prestart"
 
 cloison_apid_prestart()

@@ -1,19 +1,21 @@
 ---
-- name: Binaire compilé présent (playbooks/helpers.yml)
+- name: Binaires compilés présents (playbooks/helpers.yml)
   ansible.builtin.stat:
-    path: "{{ cloison_artifacts_dir }}/cloison-enclave"
+    path: "{{ cloison_artifacts_dir }}/{{ item }}"
+  loop: [cloison-enclave, cloison-pfd]
   delegate_to: localhost
   become: false
   register: enclaves_artifact
   failed_when: not enclaves_artifact.stat.exists
 
-- name: Binaire cloison-enclave
+- name: Binaires cloison-enclave et cloison-pfd
   ansible.builtin.copy:
-    src: "{{ cloison_artifacts_dir }}/cloison-enclave"
-    dest: /usr/local/sbin/cloison-enclave
+    src: "{{ cloison_artifacts_dir }}/{{ item }}"
+    dest: "/usr/local/sbin/{{ item }}"
     owner: root
     group: wheel
     mode: "0500"
+  loop: [cloison-enclave, cloison-pfd]
 
 - name: Contrôle - le binaire répond
   ansible.builtin.command: /usr/local/sbin/cloison-enclave version
@@ -77,7 +79,7 @@
     group: wheel
     mode: "0555"
     validate: /bin/sh -n %s
-  loop: [cloison_enclave, cloison_unbound, cloison_ntp, cloison_dnsrelay]
+  loop: [cloison_enclave, cloison_unbound, cloison_ntp, cloison_dnsrelay, cloison_pfd]
 
 # Sans effet tant que cloison_enclave n'est pas activé (rôle finalize).
 - name: Relevé de l'état des Enclaves, chaque minute (cron)
@@ -134,6 +136,9 @@
     avant $l/cloison_unbound $l/cloison_dnsrelay
     avant $l/cloison_enclave $l/cloison_secretd
     avant $l/cloison_dnsrelay $l/cloison_apid
+    avant $l/cloison_enclave $l/cloison_pfd
+    avant /etc/rc.d/syslogd $l/cloison_pfd
+    avant $l/cloison_pfd $l/cloison_apid
     avant $l/cloison_apid $l/cloison_relayd
   args:
     executable: /bin/sh

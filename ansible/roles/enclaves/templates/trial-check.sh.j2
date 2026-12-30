@@ -36,6 +36,27 @@ for p in unbound:local-unbound ntpd:ntp-daemon {{ cloison_relay_user }}:cloison-
   ps -J mgmt -o user= -o comm= | awk -v p="$p" '$1 ":" $2 == p { f = 1 } END { exit !f }' || ko "processus-absent:$p"
 done
 
+# 3 bis. cloison-pfd : droits du socket, règles chargées puis vidées dans edge pour l'API (pfctl de la
+#    racine d'edge compris), aucun autre appelant servi, relance après un arrêt brutal.
+psock={{ cloison_enclaves_pfd_socket }}
+anc=cloison/enclaves/2/tunnels/1
+# pfd <utilisateur> <groupe> <en-tête> [corps] : première ligne de la réponse, sous cette identité.
+pfd() { printf '%s\n' "$3" ${4:+"$4"} | chroot -u "$1" -g "$2" -G "$2" / /usr/bin/nc -N -w 20 -U $psock 2>/dev/null | head -n 1; }
+attendre 30 test -S $psock || ko cloison-pfd-absent
+[ "$(stat -f '%Su:%Sg %Lp' $psock)" = "root:{{ cloison_api_user }} 660" ] || ko socket-de-cloison-pfd
+api={{ cloison_api_user }}
+r=$(pfd $api $api "LOAD $anc" 'pass in quick inet proto udp from any to 192.0.2.1 port { 500 4500 } keep state (source-track rule, max-src-states 32) max-pkt-rate 1000/1 tag ENCLAVE')
+[ "$r" = OK ] || ko "cloison-pfd-LOAD:$(echo "$r" | tr ' ' :)"
+for c in root:wheel nobody:nobody {{ cloison_relay_user }}:$api; do
+  r=$(pfd ${c%:*} ${c#*:} "FLUSH $anc")
+  [ -z "$r" ] || ko "cloison-pfd-sert:$c"
+done
+p1=$(pgrep -x cloison-pfd) || ko cloison-pfd-arrêté
+kill -9 $p1
+attendre 30 sh -c "p=\$(pgrep -x cloison-pfd) && [ \$p != $p1 ]" || ko cloison-pfd-non-relancé
+servi() { [ "$(pfd $api $api "FLUSH $anc")" = OK ]; }
+attendre 30 servi || ko cloison-pfd-FLUSH
+
 # 4. Écoutes : dans mgmt, le port d'administration et le résolveur sur 127.0.0.1 ; rien dans edge ;
 #    dans l'hôte, sshd seul (retiré par finalize). Uid en chiffres : la jail ne nomme pas tous les
 #    comptes. sockstat coupe les noms de programmes à dix caractères.
@@ -78,6 +99,46 @@ cert() {
     -verify_return_error -verify_ip "$addr" </dev/null 2>&1 | grep 'Verify return code: 0 (ok)' >/dev/null
 }
 attendre 30 cert || ko certificat-de-l-API
+
+# 6 bis. Alias et règles lus par la CLI, comme par un administrateur : même relais, compte d'essai de
+#    {{ cloison_api_admin_group }}, second facteur. L'API n'a que ce que publie cloison-enclave.
+u={{ cloison_enclaves_trial_account }}
+d={{ cloison_enclaves_trial_dir }}
+# totp <graine en base32> <heure> : code de la RFC 6238, SHA-256, 6 chiffres, 30 s.
+totp() {
+  k=$(awk -v s="$1" 'BEGIN { a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    for (i = 1; i <= length(s); i++) { v = index(a, substr(s, i, 1)) - 1
+      for (b = 16; b >= 1; b /= 2) { n = n * 2 + int(v / b) % 2; if (++q == 4) { h = h sprintf("%x", n); n = q = 0 } } }
+    print substr(h, 1, int(length(h) / 2) * 2) }')
+  h=$(printf "$(awk -v c=$(($2 / 30)) 'BEGIN { for (i = 7; i >= 0; i--) printf "\\%03o", int(c / 256 ^ i) % 256 }')" |
+    openssl dgst -sha256 -mac HMAC -macopt "hexkey:$k" | sed 's/.*= *//')
+  o=$((0x${h#"${h%?}"} * 2))
+  printf '%06d\n' $(((0x$(echo "$h" | cut -c $((o + 1))-$((o + 8))) & 0x7fffffff) % 1000000))
+}
+cli() { XDG_CONFIG_HOME=$d $d/cloison-e2e "$@" 2>>$d/err; }
+printf '{"version":1,"account":"%s","initialized_at":"%s"}\n' $u "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > {{ cloison_enclaves_trial_marker }}
+chmod 0644 {{ cloison_enclaves_trial_marker }}
+mdp=$(openssl rand -hex 16)
+echo "$mdp" | pw useradd $u -d /nonexistent -s /usr/sbin/nologin -G {{ cloison_api_admin_group }} -h 0 || ko compte-d-essai
+mkfifo $d/code
+/usr/local/sbin/cloison-totp enroll $u < $d/code > $d/graine 2>&1 &
+exec 3> $d/code
+attendre 10 grep -q 'Premier code' $d/graine
+graine=$(sed -n 's/^ *Secret *: *//p' $d/graine)
+totp "$graine" "$(date +%s)" >&3
+exec 3>&-
+wait $! || ko enrôlement-d-essai
+# Code de la période suivante, admis d'avance : celui de l'enrôlement ne sert qu'une fois.
+{ echo "$mdp"; totp "$graine" $(($(date +%s) + 30)); } |
+  cli -stdin -api "$hip:{{ cloison_relay_port }}" -server-name "$addr" -ca {{ cloison_api_db_dir }}/root.crt -user $u login >/dev/null ||
+  ko connexion-de-la-CLI
+cli alias list | grep '^NET_BOGON ' >/dev/null || ko alias-illisibles
+cli enclave rules edge | grep 'ether block out' >/dev/null || ko règles-illisibles
+[ -s $d/err ] && sed 's/^/CLI : /' $d/err
+rm -f {{ cloison_enclaves_trial_marker }}
+/usr/local/sbin/cloison-totp remove $u >/dev/null
+pw userdel $u
+rm -rf $d
 kill $relais; wait $relais 2>/dev/null
 
 # 7. Journaux des démons des jails, dans le syslog de l'hôte.
@@ -91,4 +152,4 @@ ntp-ctl -c /tmp/.ntp-ctl.toml status 2>&1 | sed 's/^/NTS : /'
 rm -f /tmp/.ntp-ctl.toml
 
 [ -z "$left" ] || { echo "ESSAI DES ENCLAVES :$left"; exit 1; }
-echo "Enclaves mgmt et edge créées, services et écoutes conformes ($addr)"
+echo "Enclaves mgmt et edge créées, services et écoutes conformes, alias lus par la CLI ($addr)"

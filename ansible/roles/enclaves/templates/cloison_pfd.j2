@@ -1,0 +1,31 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, build#28).
+#
+# PROVIDE: cloison_pfd
+# REQUIRE: cloison_enclave syslogd
+# BEFORE: LOGIN
+# KEYWORD: nojail shutdown
+#
+# cloison-pfd : seul à changer le pf d'edge à chaud, pour l'API (ADR-0034, ADR-0037). Root, dans
+# l'hôte ; il ne sert que {{ cloison_api_user }}, par un socket Unix. Sans Enclave, il répond une erreur.
+
+. /etc/rc.subr
+
+name="cloison_pfd"
+desc="Règles des tunnels et classes d'adresses d'edge"
+rcvar="cloison_pfd_enable"
+load_rc_config $name
+: ${cloison_pfd_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -T cloison-pfd -r -R {{ cloison_enclaves_restart_delay }} -P ${pidfile} /usr/local/sbin/cloison-pfd -u {{ cloison_api_user }} -s {{ cloison_enclaves_pfd_socket }} -g {{ cloison_api_user }}"
+start_precmd="${name}_prestart"
+
+cloison_pfd_prestart()
+{
+	install -d -o root -g wheel -m 0755 {{ cloison_enclaves_run_dir }}
+}
+
+run_rc_command "$1"

@@ -111,7 +111,7 @@
     ~ 'required pam_unix.so use_first_pass;'
     ~ 'required /usr/local/lib/security/pam_cloison_totp.so;'
 
-- name: Répertoire d'état de l'API (racine publique seulement)
+- name: Répertoire d'état de l'API (racine publique, configuration réseau)
   ansible.builtin.file:
     path: "{{ cloison_api_db_dir }}"
     state: directory
@@ -198,13 +198,15 @@
     executable: /bin/sh
   changed_when: false
 
-- name: Contrôle - socket de cloison-secretd à root et au groupe de l'API, clé locale sur son dataset
+- name: Contrôle - socket de cloison-secretd à root et au groupe de l'API, clé locale sur son dataset, répertoires de l'API
   ansible.builtin.shell: |
     set -eu -o pipefail
     [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_api_run_dir }}/secretd.sock)" = "root:{{ cloison_api_user }} 660" ]
     [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_secretd_key_dir }}/kek)" = "{{ cloison_secretd_user }}:{{ cloison_secretd_user }} 600" ]
     [ "$(df -T {{ cloison_secretd_key_dir }}/kek | awk 'NR == 2 { print $2, $NF }')" = "zfs {{ cloison_secretd_key_dir }}" ]
-    [ "$(ls -A {{ cloison_api_db_dir }})" = root.crt ]
+    [ "$(ls -A {{ cloison_api_db_dir }} | grep -vx network.json)" = root.crt ]
+    [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_api_db_dir }})" = "{{ cloison_api_user }}:{{ cloison_api_user }} 700" ]
+    [ "$(stat -f '%Su:%Sg %Lp' {{ cloison_api_socket_dir }})" = "{{ cloison_api_user }}:{{ cloison_api_user }} 755" ]
     cmp -s {{ cloison_api_db_dir }}/root.crt {{ cloison_secretd_db_dir }}/root.crt
   args:
     executable: /bin/sh

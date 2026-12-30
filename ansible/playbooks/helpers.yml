@@ -23,6 +23,8 @@
       # Compile aussi ../pam_cloison_totp/totp.c : copié dans la même arborescence.
       - name: cloison_authd
         artifacts: [cloison-authd]
+      - name: cloison_pfd
+        artifacts: [cloison-pfd]
   tasks:
     - name: Copier les sources
       ansible.builtin.copy:
@@ -33,7 +35,7 @@
       loop_control:
         label: "{{ item.name }}"
 
-    - name: Compiler et tester (vecteurs RFC 6238, forme groupée B29)
+    - name: Compiler et tester (vecteurs RFC 6238, forme groupée B29, requêtes de cloison-pfd)
       ansible.builtin.command: make clean all test
       args:
         chdir: "{{ helpers_build_dir }}/{{ item.name }}"
@@ -141,3 +143,18 @@
         dest: "{{ cloison_artifacts_dir }}/"
         flat: true
       loop: "{{ go_daemons }}"
+
+    # CLI de l'essai des Enclaves (rôle enclaves) : binaire de test, qui lit les identifiants hors
+    # terminal. À part des binaires de l'image, où il n'est jamais installé.
+    - name: Compiler la CLI de l'essai (étiquette e2e)
+      ansible.builtin.command: "{{ go_cmd }} build -trimpath -tags e2e -o cloison-e2e ./cmd/cloison"
+      args:
+        chdir: "{{ go_build_dir }}"
+      environment: "{{ go_env | combine({'CGO_ENABLED': '0'}) }}"
+      changed_when: true
+
+    - name: Rapatrier la CLI de l'essai
+      ansible.builtin.fetch:
+        src: "{{ go_build_dir }}/cloison-e2e"
+        dest: "{{ cloison_artifacts_dir }}/essai/"
+        flat: true
