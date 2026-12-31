@@ -1,0 +1,21 @@
+---
+# Ressources des Enclaves bornées (cloison-enclave, rctl) : le noyau ne compte par jail que s'il a
+# démarré avec ce réglage, qui ne change plus ensuite. Appelé par flex.yml avant les autres rôles :
+# la VM de préparation, encore celle de l'image officielle, redémarre une fois, et l'essai des
+# Enclaves se fait dans les conditions de l'image.
+- name: Comptage des ressources par jail, au démarrage du noyau
+  ansible.builtin.lineinfile:
+    path: /boot/loader.conf
+    regexp: '^kern\.racct\.enable='
+    line: 'kern.racct.enable="1"'
+
+- name: Comptage des ressources du noyau en marche
+  ansible.builtin.command: sysctl -n kern.racct.enable
+  register: enclaves_racct
+  changed_when: false
+
+- name: Redémarrer la VM de préparation, pour l'essai des Enclaves
+  ansible.builtin.reboot:
+  when:
+    - cloison_enclaves_trial_interface | length > 0
+    - enclaves_racct.stdout != "1"

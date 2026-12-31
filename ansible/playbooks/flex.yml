@@ -11,6 +11,12 @@
 - name: Personnalisation
   hosts: flex
   become: true
+  pre_tasks:
+    # Avant tout rôle : redémarre la VM si l'essai des Enclaves le demande.
+    - name: Comptage des ressources des Enclaves
+      ansible.builtin.import_role:
+        name: enclaves
+        tasks_from: racct
   roles:
     - rebranding
     - hardening
