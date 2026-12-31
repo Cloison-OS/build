@@ -20,6 +20,8 @@
     {{ lookup('ansible.builtin.template', 'resolv.conf.j2') }}
     CLOISON_EOF
     chown root:wheel /etc/resolv.conf /etc/resolvconf.conf && chmod 0644 /etc/resolv.conf /etc/resolvconf.conf || fail "droits"
+    # if_enc n'est pas livré : pf voit ce qu'IPsec a déchiffré sur l'interface d'arrivée (mac_cloisonpf).
+    rm -f /boot/kernel/if_enc.ko && kldxref /boot/kernel || fail "if_enc"
     echo "Enclaves activées au premier démarrage de l'image"
   register: cloison_enclaves_switch
   changed_when: true
@@ -35,6 +37,9 @@
       [ -f "/boot/kernel/$m.ko" ] || [ -f "/boot/modules/$m.ko" ] || left="$left module-absent:$m"
     done
     [ "$(stat -f '%Su:%Sg %Lp' /boot/modules/mac_cloisonpf.ko)" = "root:wheel 555" ] || left="$left droits:mac_cloisonpf"
+    # Dépendance de mac_cloisonpf : absente, il ne se chargerait pas.
+    [ -f /boot/kernel/ipsec.ko ] || left="$left module-absent:ipsec"
+    [ ! -e /boot/kernel/if_enc.ko ] || left="$left module-livré:if_enc"
     pw usershow -u {{ cloison_enclaves_pf_auid }} >/dev/null 2>&1 && left="$left compte:{{ cloison_enclaves_pf_auid }}"
     # Racines refaites à part et comparées : elles suivent les paquets de l’image, après tous les
     # retraits de finalize.

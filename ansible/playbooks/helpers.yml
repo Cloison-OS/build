@@ -159,7 +159,7 @@
         dest: "{{ cloison_artifacts_dir }}/essai/"
         flat: true
 
-# Module noyau mac_cloisonpf (rôle enclaves) : pf d'une jail piloté par l'hôte seul. Compilé avec les
+# Module noyau mac_cloisonpf (rôle enclaves) : réseau d'une jail piloté par l'hôte seul, IPsec toujours vu par pf. Compilé avec les
 # sources du noyau de l'image, archive officielle de la version, empreinte du MANIFEST. Le noyau du
 # builder est consigné avec le module : le rôle enclaves refuse une image qui en a un autre.
 - name: Module du noyau

@@ -57,12 +57,24 @@ attendre 30 sh -c "p=\$(pgrep -x cloison-pfd) && [ \$p != $p1 ]" || ko cloison-p
 servi() { [ "$(pfd $api $api "FLUSH $anc")" = OK ]; }
 attendre 30 servi || ko cloison-pfd-FLUSH
 
-# 3 ter. pf des jails piloté par l'hôte seul : sous l'identité de l'hôte, pfctl lit pf dans la jail ; le
-#    même pfctl sans elle est refusé, comme depuis la jail.
+# 3 ter. Réseau des jails piloté par l'hôte seul : sous l'identité de l'hôte, pfctl lit pf dans la jail et
+#    ifconfig y change lo0 ; les mêmes commandes sans elle sont refusées, comme depuis la jail.
+#    filtertunnel vaut 1 et personne ne le change ; lo0 calcule ses sommes de contrôle.
 kldstat -q -m mac_cloisonpf || ko mac_cloisonpf-non-chargé
+hote="setaudit -U -a {{ cloison_enclaves_pf_auid }}"
+filtertunnel() { sysctl -j "$1" -n net.inet.ipsec.filtertunnel net.inet6.ipsec6.filtertunnel | xargs; }
 for e in mgmt edge; do
-  setaudit -U -a {{ cloison_enclaves_pf_auid }} jexec $e /sbin/pfctl -p /dev/stdin -s memory 0<>/dev/pf 2>/dev/null | grep -q '^states' || ko "pf-illisible-par-l'hôte:$e"
+  $hote jexec $e /sbin/pfctl -p /dev/stdin -s memory 0<>/dev/pf 2>/dev/null | grep -q '^states' || ko "pf-illisible-par-l'hôte:$e"
   jexec $e /sbin/pfctl -p /dev/stdin -s memory 0<>/dev/pf 2>/dev/null | grep -q '^states' && ko "pf-ouvert-à-la-jail:$e"
+  for o in net.inet.ipsec.filtertunnel net.inet6.ipsec6.filtertunnel; do
+    $hote sysctl -j $e $o=0 >/dev/null 2>&1 && ko "réglage-modifiable:$e:$o"
+  done
+  [ "$(filtertunnel $e)" = "1 1" ] || ko "filtertunnel:$e"
+  ifconfig -j $e lo0 | grep -q TXCSUM && ko "sommes-différées:$e"
+  for c in "inet 127.0.0.2/32 alias" "name lo9" "txcsum"; do
+    ifconfig -j $e lo0 $c >/dev/null 2>&1 && ko "interface-ouverte-à-la-jail:$e:$(echo $c | tr ' ' _)"
+  done
+  $hote ifconfig -j $e lo0 inet 127.0.0.2/32 alias && $hote ifconfig -j $e lo0 inet 127.0.0.2 -alias || ko "interface-fermée-à-l'hôte:$e"
 done
 
 # 4. Écoutes : dans mgmt, le port d'administration et le résolveur sur 127.0.0.1 ; rien dans edge ;
