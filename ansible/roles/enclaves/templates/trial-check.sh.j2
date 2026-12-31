@@ -12,6 +12,13 @@ for e in mgmt edge; do jls -j $e jid >/dev/null || ko "jail-absente:$e"; done
 grep -q '"status": *"failed"' {{ cloison_enclaves_run_dir }}/enclaves/state.json && ko enclave-en-échec
 ifconfig $ifn >/dev/null 2>&1 && ko "interface-visible-de-l'hôte:$ifn"
 
+# 1 bis. Ressources bornées : les quatre plafonds de chaque Enclave, et rien d'autre. Leurs valeurs sont
+#    celles de cloison-enclave, qui les relit lui-même.
+for e in mgmt edge; do
+  r=$(rctl jail:$e 2>&1 | sed "s/^jail:$e://; s/=.*//" | sort | xargs)
+  [ "$r" = "maxproc:deny memoryuse:sigkill openfiles:deny swapuse:deny" ] || ko "limites:$e:$(echo $r | tr ' ' ,)"
+done
+
 # 2. Racines en lecture seule, aucun périphérique pf dans les jails.
 for e in mgmt edge; do
   mount -p | awk -v r={{ cloison_enclaves_run_dir }}/jails/$e '$2 == r { f = ($4 ~ /(^|,)ro(,|$)/) } END { exit !f }' || ko "racine-inscriptible:$e"
