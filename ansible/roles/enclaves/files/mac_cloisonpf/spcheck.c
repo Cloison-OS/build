@@ -9,7 +9,10 @@
  * de la plage SITE_REQID, que seul ce qui pilote IPsec attribue ; leurs paquets passent sans
  * politique, mais jamais avec une adresse qu'une politique donne à une autre SA.
  *
- * Refuse seulement. Même point d'accroche qu'enc(4), sans interface ; appelé par pile réseau,
+ * Le paquet déchiffré ne garde rien des calculs de somme confiés à l'interface d'émission pour le
+ * paquet extérieur, dans tous les modes.
+ *
+ * N'accorde rien. Même point d'accroche qu'enc(4), sans interface ; appelé par pile réseau,
  * sous l'epoch du réseau et une référence sur la SA.
  */
 #include <sys/param.h>
@@ -35,6 +38,9 @@
 /* Haut de la plage manuelle du noyau (IPSEC_MANUAL_REQID_MAX, 0x3fff). */
 #define SITE_REQID_MIN	0x2000
 #define SITE_REQID_MAX	0x3fff
+
+/* Calculs confiés à l'interface d'émission (CSUM_SND_TAG : référence, pas un calcul). */
+#define CSUM_TX		(CSUM_FLAGS_TX & ~CSUM_SND_TAG)
 
 VNET_DEFINE_STATIC(int, spcheck_dropped);
 SYSCTL_DECL(_net_inet_ipsec);
@@ -91,8 +97,10 @@ spcheck(int32_t type __unused, int32_t id __unused, void *udata __unused,
 	struct ipsec_ctx_data *ctx = ctx_data;
 	const struct secasindex *sa = &ctx->sav->sah->saidx;
 
-	if (ctx->enc != IPSEC_ENC_AFTER || *ctx->mp == NULL ||
-	    sa->mode == IPSEC_MODE_TRANSPORT || covered(sa, ctx->af, *ctx->mp))
+	if (ctx->enc != IPSEC_ENC_AFTER || *ctx->mp == NULL)
+		return (0);
+	(*ctx->mp)->m_pkthdr.csum_flags &= ~CSUM_TX;
+	if (sa->mode == IPSEC_MODE_TRANSPORT || covered(sa, ctx->af, *ctx->mp))
 		return (0);
 	atomic_add_int(&VNET(spcheck_dropped), 1);
 	/* L'appelant ne lit pas le code de retour : un mbuf absent est un paquet jeté. */
