@@ -18,6 +18,21 @@ for e in mgmt edge; do
   r=$(rctl jail:$e 2>&1 | sed "s/^jail:$e://; s/=.*//" | sort | xargs)
   [ "$r" = "maxproc:deny memoryuse:sigkill openfiles:deny swapuse:deny" ] || ko "limites:$e:$(echo $r | tr ' ' ,)"
 done
+#    Mémoire réservée, comptée exactement : mesurée dans edge, qui n'a pas de démon, avec un processus en
+#    attente et un autre de passage. Trois essais : le relevé de chaque minute entre aussi dans edge.
+swapuse() { rctl -u jail:edge | sed -n 's/^swapuse=//p'; }
+compte() {
+  a=$(swapuse)
+  jexec edge /bin/sleep 60 & q=$!
+  attendre 10 sh -c "ps -o wchan= -p $q | grep -q nanslp"
+  b=$(swapuse)
+  jexec edge /bin/sh -c 'exec /bin/sleep 0'
+  c=$(swapuse)
+  kill $q; wait $q
+  d=$(swapuse)
+  [ "$b" -gt "$a" ] && [ "$c $d" = "$b $a" ]
+}
+attendre 3 compte || ko "compte-swapuse:$a:$b:$c:$d"
 
 # 2. Racines en lecture seule, aucun périphérique pf dans les jails.
 for e in mgmt edge; do
