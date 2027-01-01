@@ -38,6 +38,7 @@ cloison_hardening_sysctl_network:
 # R8, R10 : variables du chargeur (prises en compte au redémarrage).
 cloison_hardening_loader:
   security.bsd.allow_destructive_dtrace: "0"
+  hw.vtnet.fixup_needs_csum: "1"            # sommes de contrôle calculées à la réception (virtio)
 
 # R10 : niveau de sécurité noyau appliqué en fin de démarrage (rc.conf).
 # 1 : plus de chargement de modules, drapeaux immuables respectés, /dev/mem en lecture seule.

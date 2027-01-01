@@ -38,6 +38,8 @@
     done
     # Sans lui, cloison-enclave ne peut borner les ressources des Enclaves : aucune ne serait créée.
     grep -qx 'kern.racct.enable="1"' /boot/loader.conf || left="$left loader.conf:kern.racct.enable"
+    # Sommes de contrôle calculées à la réception sur les interfaces virtio (rôle hardening).
+    grep -qx 'hw.vtnet.fixup_needs_csum="1"' /boot/loader.conf || left="$left loader.conf:hw.vtnet.fixup_needs_csum"
     [ "$(stat -f '%Su:%Sg %Lp' /boot/modules/mac_cloisonpf.ko)" = "root:wheel 555" ] || left="$left droits:mac_cloisonpf"
     # Dépendance de mac_cloisonpf : absente, il ne se chargerait pas.
     [ -f /boot/kernel/ipsec.ko ] || left="$left module-absent:ipsec"
