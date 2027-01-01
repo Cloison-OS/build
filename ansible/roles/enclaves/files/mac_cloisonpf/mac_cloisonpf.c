@@ -9,16 +9,29 @@
  * net.inet.ipsec.filtertunnel et net.inet6.ipsec6.filtertunnel valent 1 dans chaque pile
  * réseau, sans exception : pf voit toujours ce qu'IPsec a déchiffré.
  *
+ * La mémoire réservée (swapuse, rctl(8)) n'est comptée que par jail, par utilisateur et par
+ * classe, qui suivent les réservations et les libérations. La part du processus est remise à
+ * zéro à sa fin et à son entrée dans une jail.
+ *
  * Refuse seulement, n'accorde rien. L'identité est une constante : ni sysctl, ni
  * variable du chargeur. Les ioctl de /dev/pf ne passent pas par ici : la jail ne doit
  * pas avoir ce nœud.
  */
+/* Option de GENERIC, absente d'une compilation hors de l'arbre du noyau. */
+#define RACCT
+
 #include <sys/param.h>
 #include <sys/systm.h>
+#include <sys/eventhandler.h>
 #include <sys/jail.h>
 #include <sys/kernel.h>
+#include <sys/lock.h>
 #include <sys/module.h>
+#include <sys/mutex.h>
+#include <sys/osd.h>
 #include <sys/priv.h>
+#include <sys/proc.h>
+#include <sys/racct.h>
 #include <sys/sysctl.h>
 #include <sys/ucred.h>
 
@@ -101,6 +114,39 @@ cloisonpf_check_sysctl(struct ucred *cred __unused, struct sysctl_oid *oidp,
 
 	return (req->newptr != NULL && (oidp == ft4 || oidp == ft6) ? EPERM : 0);
 }
+
+/* Sans kern.racct.enable, p_racct est nul. */
+static void
+swapuse_reset(void *arg __unused, struct proc *p)
+{
+
+	if (!racct_enable)
+		return;
+	RACCT_LOCK();
+	p->p_racct->r_resources[RACCT_SWAP] = 0;
+	RACCT_UNLOCK();
+}
+EVENTHANDLER_DEFINE(process_exit, swapuse_reset, NULL, EVENTHANDLER_PRI_ANY);
+
+/* Appelée avant que le noyau ne transfère le compte du processus à la jail. */
+static int
+swapuse_attach(void *obj __unused, void *td)
+{
+
+	swapuse_reset(NULL, ((struct thread *)td)->td_proc);
+	return (0);
+}
+
+static void
+swapuse_init(const void *arg __unused)
+{
+	static const osd_method_t methods[PR_MAXMETHOD] = {
+		[PR_METHOD_ATTACH] = swapuse_attach,
+	};
+
+	osd_jail_register(NULL, methods);
+}
+SYSINIT(swapuse_init, SI_SUB_DRIVERS, SI_ORDER_ANY, swapuse_init, NULL);
 
 static struct mac_policy_ops cloisonpf_ops = {
 	.mpo_priv_check = cloisonpf_priv_check,
