@@ -26,7 +26,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R9 Options noyau | I | A | `security.bsd.*` (visibilité des processus, msgbuf, kenv, mlock), `kern.randompid`, pas de vidage mémoire ; aucun vidage noyau sur disque (`dumpdev=NO`, aucun `dumpdev` dans `loader.conf`, `dumpon -l` = `/dev/null`, contrôle bloquant) |
 | R10 Interdire le chargement de modules | R | A | `kern_securelevel=1` en fin de démarrage (2+ en Locked) |
 | R11 Yama (ptrace) | I | A | `security.bsd.unprivileged_proc_debug=0` |
-| R12 Réseau IPv4 | I | A | Aussi posé dans chaque jail par `cloison-enclave` (non hérité). Pas de redirections ni de routage par la source, `blackhole`, `random_id`, `drop_synfin` |
+| R12 Réseau IPv4 | I | A | Aussi posé dans chaque jail par `cloison-enclave` (non hérité). Pas de redirections ni de routage par la source, `blackhole`, `random_id`, `drop_synfin`. En IPv4 et en IPv6, sommes de contrôle calculées à la réception sur les interfaces virtio (`hw.vtnet.fixup_needs_csum=1` dans `loader.conf`, contrôle bloquant de `finalize`) |
 | R13 IPv6 | I | P | Conservé (routeur IPv6) mais durci : `ip6.redirect=0`, `icmp6.rediraccept=0` |
 | R14 Systèmes de fichiers | I | A | `hardlink_check_uid/gid=1` |
 | R15–R27 Options de compilation noyau | R/E | C | Équivalents FreeBSD (`src.conf`, noyau) : Locked, patchset (ADR-0011) |
