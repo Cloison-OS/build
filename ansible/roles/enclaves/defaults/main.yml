@@ -89,7 +89,7 @@ cloison_api_db_dir: /var/db/cloison-api
 cloison_relay_user: cloisonrelay
 cloison_api_admin_group: cloison-admin
 cloison_relay_port: 443
-# Services de system relancés quand les adresses d'administration changent (refresh, cron).
+# Services de system relancés quand les adresses d'administration changent (refresh).
 cloison_enclaves_restart_services: [cloison_secretd, cloison_apid, cloison_relayd]
 # Services qui vivent dans mgmt, dans l'ordre de démarrage : arrêtés avant un down, relancés après
 # un up (hors démarrage de l'appliance, où rc les lance lui-même).

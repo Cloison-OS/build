@@ -54,6 +54,7 @@ cloison_enclaves_rc:
   cloison_ntp_enable: "YES"
   cloison_dnsrelay_enable: "YES"
   cloison_pfd_enable: "YES"
+  cloison_watch_enable: "YES"
   cloison_relayd_enable: "YES"
   local_unbound_enable: "NO"
   ntp_daemon_enable: "NO"

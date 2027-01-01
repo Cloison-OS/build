@@ -1,0 +1,24 @@
+#!/bin/sh
+# Géré par Ansible (rôle enclaves, J4).
+#
+# PROVIDE: cloison_watch
+# REQUIRE: cloison_relayd cron
+# KEYWORD: nojail shutdown
+#
+# cloison-enclave watch : surveille le fichier de configuration réseau qu'écrit l'API, sans le lire,
+# et lance dès qu'il est remplacé le relevé que cron lance chaque minute. Arrêté, ce relevé demeure.
+
+. /etc/rc.subr
+
+name="cloison_watch"
+desc="Application immédiate de la configuration réseau"
+rcvar="cloison_watch_enable"
+load_rc_config $name
+: ${cloison_watch_enable:="NO"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/sbin/daemon"
+command="/usr/sbin/daemon"
+command_args="-f -S -T cloison-watch -r -R {{ cloison_enclaves_restart_delay }} -P ${pidfile} /usr/local/sbin/cloison-enclave -restart {{ cloison_enclaves_restart_services | join(',') }} watch"
+
+run_rc_command "$1"
