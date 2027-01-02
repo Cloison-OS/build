@@ -18,6 +18,8 @@ rcvar="cloison_relayd_enable"
 load_rc_config $name
 : ${cloison_relayd_enable:="NO"}
 : ${cloison_relayd_listen:="-jail mgmt"}
+# limits(1) : ressources réseau bornées par service.
+: ${cloison_relayd_limits:="-b {{ cloison_relay_sbsize }}"}
 
 pidfile="/var/run/${name}.pid"
 procname="/usr/sbin/daemon"

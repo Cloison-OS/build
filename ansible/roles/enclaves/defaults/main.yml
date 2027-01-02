@@ -56,6 +56,8 @@ cloison_enclaves_dirs_mgmt: [var/db/unbound]
 # sur les uid d'unbound et de ntpd (cloison-enclave) : ils sont imposés.
 cloison_enclaves_accounts_common: [root, nobody, _dhcp]
 cloison_enclaves_accounts_mgmt: [unbound, ntpd]
+# Ressources réseau bornées par service, pour ces deux comptes.
+cloison_enclaves_sbsize: 16m
 # Identité d'audit de l'hôte pour mac_cloisonpf : aucun compte ne la porte.
 cloison_enclaves_pf_auid: 64001
 cloison_enclaves_uids: { unbound: 59, ntpd: 123 }
@@ -87,6 +89,7 @@ cloison_enclaves_pfd_socket: "{{ cloison_enclaves_run_dir }}/pfd.sock"
 cloison_api_user: cloisonapi
 cloison_api_db_dir: /var/db/cloison-api
 cloison_relay_user: cloisonrelay
+cloison_relay_sbsize: 64m
 cloison_api_admin_group: cloison-admin
 cloison_relay_port: 443
 # Services de system relancés quand les adresses d'administration changent (refresh).

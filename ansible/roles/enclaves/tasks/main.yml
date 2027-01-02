@@ -93,6 +93,15 @@
   loop_control:
     label: "{{ item.dest }}"
 
+# Lu dans la jail quand le résolveur et le démon de temps prennent leur compte.
+- name: Ressources réseau bornées par service dans mgmt
+  ansible.builtin.copy:
+    content: "default:sbsize={{ cloison_enclaves_sbsize }}:\n"
+    dest: "{{ cloison_enclaves_conf_dir }}/mgmt/etc/login.conf"
+    owner: root
+    group: wheel
+    mode: "0444"
+
 - name: Scripts rc
   ansible.builtin.template:
     src: "{{ item }}.j2"
