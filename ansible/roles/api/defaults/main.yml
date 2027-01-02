@@ -33,6 +33,7 @@ cloison_secretd_restart_delay: 5
 # Relais L4 (cloisonos#20) : écoute TCP 443 sur les adresses de l'interface d'administration
 # comprises dans les plages compilées (ADR-0032) ; seul membre du groupe du socket de l'API.
 cloison_relay_user: cloisonrelay
+cloison_relay_sbsize: 64m
 cloison_relay_uid: 602
 # Faux (banc) : ni Enclave ni bascule, le relais écoute dans l'hôte, sur cloison_mgmt_interface
 # (rang 1, vtnet1). Vrai (image) : il entre dans la jail mgmt (rôle enclaves).

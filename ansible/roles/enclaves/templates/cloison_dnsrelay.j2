@@ -17,6 +17,8 @@ desc="Relais DNS de system vers mgmt"
 rcvar="cloison_dnsrelay_enable"
 load_rc_config $name
 : ${cloison_dnsrelay_enable:="NO"}
+# limits(1) : ressources réseau bornées par service ; même compte, même borne que cloison_relayd.
+: ${cloison_dnsrelay_limits:="-b {{ cloison_relay_sbsize }}"}
 
 pidfile="/var/run/${name}.pid"
 procname="/usr/sbin/daemon"

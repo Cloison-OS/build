@@ -23,7 +23,7 @@ Statut : **A** appliqué par le rôle, **P** partiel, **C** prévu ailleurs (cib
 | R6 Protéger la ligne de commande noyau | E | P | `/boot` 0700, `loader.conf` 0600 ; R5 ; intégrité : Locked |
 | R7 IOMMU | R | C | `hw.dmar.enable` / `hw.amdiommu` : à valider sur matériel réel |
 | R8 Options mémoire | I | A | ASLR et PIE actifs par défaut ; `kern.elf64.allow_wx=0` (W^X) |
-| R9 Options noyau | I | A | `security.bsd.*` (visibilité des processus, msgbuf, kenv, mlock), `kern.randompid`, pas de vidage mémoire ; aucun vidage noyau sur disque (`dumpdev=NO`, aucun `dumpdev` dans `loader.conf`, `dumpon -l` = `/dev/null`, contrôle bloquant) |
+| R9 Options noyau | I | A | `security.bsd.*` (visibilité des processus, msgbuf, kenv, mlock), `kern.randompid`, ressources réseau bornées par service, pas de vidage mémoire ; aucun vidage noyau sur disque (`dumpdev=NO`, aucun `dumpdev` dans `loader.conf`, `dumpon -l` = `/dev/null`, contrôle bloquant) |
 | R10 Interdire le chargement de modules | R | A | `kern_securelevel=1` en fin de démarrage (2+ en Locked) |
 | R11 Yama (ptrace) | I | A | `security.bsd.unprivileged_proc_debug=0` |
 | R12 Réseau IPv4 | I | A | Aussi posé dans chaque jail par `cloison-enclave` (non hérité). Pas de redirections ni de routage par la source, `blackhole`, `random_id`, `drop_synfin`. En IPv4 et en IPv6, sommes de contrôle calculées à la réception sur les interfaces virtio (`hw.vtnet.fixup_needs_csum=1` dans `loader.conf`, contrôle bloquant de `finalize`) |

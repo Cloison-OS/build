@@ -19,6 +19,7 @@ cloison_hardening_sysctl_kernel:
   kern.elf64.allow_wx: 0                    # W^X strict
   kern.coredump: 0                          # pas de vidage mémoire (secrets)
   kern.sugid_coredump: 0
+  kern.ipc.sockbuf_waste_factor: 2          # ressources réseau bornées par service
 
 # R12, R13 : pile réseau. Le relayage (forwarding) relève du rôle réseau des enclaves.
 cloison_hardening_sysctl_network:

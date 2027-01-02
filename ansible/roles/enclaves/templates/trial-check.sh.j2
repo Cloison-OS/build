@@ -58,6 +58,11 @@ for p in unbound:local-unbound ntpd:ntp-daemon {{ cloison_relay_user }}:cloison-
   ps -J mgmt -o user= -o comm= | awk -v p="$p" '$1 ":" $2 == p { f = 1 } END { exit !f }' || ko "processus-absent:$p"
 done
 
+#    Ressources réseau bornées par service.
+for p in $(ps -J mgmt -o pid= -o user= | awk '$2 != "root" && $2 != "_dhcp" { print $1 }'); do
+  procstat rlimit $p | grep -Eq 'sbsize +[0-9]' || ko "réseau-non-borné:$(ps -o comm= -p $p)"
+done
+
 # 3 bis. cloison-pfd : droits du socket, règles chargées puis vidées dans edge pour l'API (pfctl de la
 #    racine d'edge compris), aucun autre appelant servi, relance après un arrêt brutal.
 psock={{ cloison_enclaves_pfd_socket }}
