@@ -16,6 +16,10 @@
 
 - name: Redémarrer la VM de préparation, pour l'essai des Enclaves
   ansible.builtin.reboot:
+    # daemon(8) : sans lui, shutdown(8) est souvent tué par SIGHUP à la fin de son propre père,
+    # chef de session du terminal d'Ansible, avant de s'en être détaché.
+    # -q : sans l'annonce aux terminaux, qu'Ansible prendrait pour une nouvelle heure de démarrage.
+    reboot_command: /usr/sbin/daemon /sbin/shutdown -q -r now
   when:
     - cloison_enclaves_trial_interface | length > 0
     - enclaves_racct.stdout != "1"
