@@ -162,7 +162,7 @@ Sur le banc, le seed NoCloud de la VM (`lab/vms/<vm>/seed/`) sert d'abord à nua
 
 `cloison-enclave` (dépôt cloisonos) crée au démarrage, avant tout réseau, les jails VNET `mgmt` et `edge` et y déplace les interfaces. L'hôte (`system`) ne garde que `lo0` : ni adresse, ni port ouvert, ni résolveur.
 
-- **Ordre rc** : `cloison_init`, `cloison_enclave` (avant `netif`), puis, après devd et syslogd, `cloison_unbound`, `cloison_ntp`, `cloison_dnsrelay`, `cloison_pfd`, enfin `cloison_secretd`, `cloison_apid`, `cloison_relayd`. Contrôlé par `rcorder`.
+- **Ordre rc** : `cloison_init`, `cloison_enclave` (avant `netif`), puis, après devd et syslogd, `cloison_unbound`, `cloison_ntp`, `cloison_dnsrelay`, `cloison_pfd`, enfin `cloison_secretd`, `cloison_apid`, `cloison_relayd`, `cloison_watch`. Contrôlé par `rcorder`.
 
   | Service | Dans `mgmt` | Identité |
   |---|---|---|
@@ -171,10 +171,11 @@ Sur le banc, le seed NoCloud de la VM (`lab/vms/<vm>/seed/`) sert d'abord à nua
   | `cloison_dnsrelay` | `cloison-relayd -dns-listen`, socket `/var/run/cloison/dns.sock` de l'hôte (`root:cloisonapi`, `0660`) | `cloisonrelay`, mode capacité |
   | `cloison_relayd` | `cloison-relayd`, TCP 443 | `cloisonrelay`, mode capacité |
 
-- **`cloison-pfd`** (dépôt helpers, ADR-0034, ADR-0037) : applique à chaud, dans le pf d'`edge`, les règles des tunnels et les classes d'adresses que lui envoie l'API, et coupe les connexions refusées. Il tourne en root dans l'hôte, seul composant privilégié de cette voie, sous `daemon(8)`, qui le relance. Socket `/var/run/cloison/pfd.sock`, `root:cloisonapi`, `0660` ; il vérifie en plus auprès du noyau que l'appelant est `cloisonapi`. Sans lui, la configuration est enregistrée, l'API le dit et réessaie, et le relevé de chaque minute pose le filtrage sans couper les connexions.
+- **`cloison-pfd`** (dépôt helpers, ADR-0034, ADR-0037) : applique à chaud, dans le pf d'`edge`, les règles des tunnels et les classes d'adresses que lui envoie l'API, et coupe les connexions refusées. Il tourne en root dans l'hôte, seul composant privilégié de cette voie, sous `daemon(8)`, qui le relance. Socket `/var/run/cloison/pfd.sock`, `root:cloisonapi`, `0660` ; il vérifie en plus auprès du noyau que l'appelant est `cloisonapi`. Sans lui, la configuration est enregistrée, l'API le dit et réessaie, et le relevé des Enclaves pose le filtrage sans couper les connexions.
 - **Alias et cases** : `cloison-enclave` publie la configuration en vigueur et les règles dans `/var/run/cloison/enclaves/network.json` (`root:cloisonapi`, `0640`), que lit l'API ; l'API enregistre les changements dans `/var/db/cloison-api/network.json`.
 - **Refaire les Enclaves** : `service cloison_enclave restart` arrête ces services, défait et recrée les jails, puis les relance. `status`, `refresh` et `rules` (règles pf) complètent.
 - **Relevé** : `/etc/cron.d/cloison-enclave` lance `cloison_enclave refresh` chaque minute (état, dhclient arrêté, services relancés si l'adresse d'administration change). Sans effet tant que `cloison_enclave_enable` n'est pas `YES`.
+- **Application immédiate** : `cloison_watch` (`cloison-enclave watch`, root dans l'hôte, sous `daemon(8)`) surveille le répertoire de `/var/db/cloison-api/network.json`, sans lire ce fichier, et lance ce même relevé dès que l'API l'a remplacé. Arrêté, le relevé de chaque minute applique les changements.
 - **Échec** : tout est défait, l'administration reste fermée, la console affiche la cause ; les services de `mgmt` ne démarrent pas.
 - **Journaux** : les démons des jails écrivent sur leur sortie, que `daemon(8)`, dans l'hôte, envoie à syslogd (`/var/log/daemon.log`, étiquettes `cloison-unbound` et `cloison-ntp`). Les relais ouvrent leur journal d'audit avant d'entrer dans la jail. Aucun socket de journal n'est exposé aux jails, aucun réseau n'est ouvert.
 - **Fichiers écrits par une jail** : aucun processus de l'hôte ne les lit. Les fichiers pid sont ceux de `daemon(8)`, dans l'hôte. Seule exception, le socket d'observation du démon de temps, que l'API joint : `cloison-enclave` monte `/var/run/cloison/ntp` en tmpfs `nosymfollow` (contrôlé), aucun script rc n'y touche.

@@ -101,7 +101,7 @@
     group: wheel
     mode: "0555"
     validate: /bin/sh -n %s
-  loop: [cloison_enclave, cloison_unbound, cloison_ntp, cloison_dnsrelay, cloison_pfd]
+  loop: [cloison_enclave, cloison_unbound, cloison_ntp, cloison_dnsrelay, cloison_pfd, cloison_watch]
 
 # Sans effet tant que cloison_enclave n'est pas activé (rôle finalize).
 - name: Relevé de l'état des Enclaves, chaque minute (cron)
@@ -162,6 +162,7 @@
     avant /etc/rc.d/syslogd $l/cloison_pfd
     avant $l/cloison_pfd $l/cloison_apid
     avant $l/cloison_apid $l/cloison_relayd
+    avant $l/cloison_relayd $l/cloison_watch
   args:
     executable: /bin/sh
   changed_when: false
